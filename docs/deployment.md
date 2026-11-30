@@ -1,7 +1,7 @@
 # Deployment
 
 Procedures for shipping each component. The gotchas that bite are summarised
-in `CLAUDE.md`; this file is the step-by-step.
+in `AGENTS.md`; this file is the step-by-step.
 
 Every command below reads the target project and region from `config.env`.
 Terraform goes through `make tf-plan` / `make tf-apply` rather than
