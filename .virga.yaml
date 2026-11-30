@@ -1,0 +1,17 @@
+files:
+  - source: .env
+    mode: symlink
+
+setup:
+  commands:
+    - uv sync
+    - cd frontend && pnpm install
+
+tmux:
+  windows:
+    - name: shell
+      panes:
+        - command:
+    - name: agent
+      panes:
+        - command: pi
