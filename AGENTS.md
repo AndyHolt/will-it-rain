@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 `will-it-rain` is a weekly-retrained rainfall classifier for one fixed location
 in Scotland. Vertex AI Pipelines for training + Model Registry, Cloud Run +
@@ -53,6 +53,11 @@ Run Terraform through `make tf-plan` / `make tf-apply` rather than
 `terraform -chdir=…` directly: `project_id`, `region` and `hosting_site_id`
 have no defaults, and the recipes are what export them from `config.env`.
 `make tf-apply TF_MODULE=infra/bootstrap` for the bootstrap module.
+
+Do not run recipes that deploy, publish artefacts, trigger pipelines, or change
+GCP resources unless the user explicitly requests that action. Ask before
+running GCP-backed commands such as `make tf-plan`. Never print or commit the
+contents of private `.env` files or credentials.
 
 ## Gotchas
 

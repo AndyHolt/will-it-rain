@@ -42,7 +42,7 @@ Temporary Items
 !**/*.tfvars.example
 
 
-# Claude Code
+# Local agent settings (keep private overrides out of version control)
 .claude/settings.local.json
 
 # Created by https://www.toptal.com/developers/gitignore/api/python
