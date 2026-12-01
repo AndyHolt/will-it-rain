@@ -59,6 +59,47 @@ resource — cosmetic drift only; ignore it on `terraform plan`.
 Model promotion rolls the service automatically — see `model_refresher/main.py`,
 whose module docstring explains why a forced revision beats a hot reload.
 
+### Verify the model refresher
+
+Check that the function is active and builds into `will-it-rain-functions`:
+
+```sh
+set -a; . ./config.env; set +a
+gcloud functions describe model-refresher --v2 \
+  --project="$PROJECT_ID" --region="$REGION" \
+  --format='yaml(state,buildConfig.dockerRepository)'
+```
+
+To smoke-test Eventarc delivery and the rollout **without changing the Vertex
+`@production` alias**, record the current backend revision and `/api/health`
+model version, then publish a synthetic event. This creates a real backend
+revision, so run it during a quiet period; don't trigger the training pipeline.
+
+```sh
+gcloud run services describe backend --project="$PROJECT_ID" --region="$REGION" \
+  --format='value(status.latestReadyRevisionName)'
+BACKEND_URL=$(gcloud run services describe backend \
+  --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')
+curl -fsS "$BACKEND_URL/api/health"
+gcloud pubsub topics publish model-promoted --project="$PROJECT_ID" \
+  --message='{"version_id":"model-refresher-smoke-test"}'
+```
+
+Wait for the function logs to report `Revision rollout requested`, then check
+that the **ready** revision changed and health still reports the same model
+version (health may be 200 even with no model, so check the response body):
+
+```sh
+gcloud functions logs read model-refresher --gen2 \
+  --project="$PROJECT_ID" --region="$REGION" --limit=30
+gcloud run services describe backend --project="$PROJECT_ID" --region="$REGION" \
+  --format='value(status.latestReadyRevisionName)'
+curl -fsS "$BACKEND_URL/api/health"
+```
+
+This tests the function, event delivery, and backend rollout, but not the
+pipeline publisher or a genuine alias change.
+
 ## Frontend
 
 Same split as the backend: TF owns the shape (Firebase project enrolment,
