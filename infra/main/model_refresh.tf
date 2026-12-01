@@ -128,6 +128,22 @@ resource "google_project_iam_member" "refresher_run_viewer" {
 # Cloud Function (gen 2) — Pub/Sub-triggered via Eventarc
 # ---------------------------------------------------------------------------
 
+# The function's build SA email uses the numeric project ID, not var.project_id.
+data "google_project" "function_project" {
+  project_id = var.project_id
+}
+
+# Cloud Build runs as the project's Compute Engine default SA; the refresher
+# SA below is only the function's runtime identity. The build SA needs to push
+# the resulting image to the function's repository.
+resource "google_artifact_registry_repository_iam_member" "refresher_build_image_writer" {
+  project    = google_artifact_registry_repository.function_images.project
+  location   = google_artifact_registry_repository.function_images.location
+  repository = google_artifact_registry_repository.function_images.name
+  role       = "roles/artifactregistry.writer"
+  member     = "serviceAccount:${data.google_project.function_project.number}-compute@developer.gserviceaccount.com"
+}
+
 resource "google_cloudfunctions2_function" "model_refresher" {
   name        = "model-refresher"
   location    = var.region
@@ -138,8 +154,11 @@ resource "google_cloudfunctions2_function" "model_refresher" {
     # Functions buildpack; with pyproject.toml at the zip root and no
     # uv.lock alongside (the workspace lock isn't shippable), the buildpack
     # does a fresh uv-resolve of model-refresher's deps at build time.
-    runtime     = "python314"
-    entry_point = "refresh_backend"
+    runtime           = "python314"
+    entry_point       = "refresh_backend"
+    docker_repository = google_artifact_registry_repository.function_images.id
+    # Pin the build identity to the SA granted repository access above.
+    service_account = "projects/${var.project_id}/serviceAccounts/${data.google_project.function_project.number}-compute@developer.gserviceaccount.com"
     source {
       storage_source {
         bucket     = data.google_storage_bucket_object.model_refresher_source.bucket
@@ -182,5 +201,7 @@ resource "google_cloudfunctions2_function" "model_refresher" {
     retry_policy          = "RETRY_POLICY_RETRY"
   }
 
-  depends_on = [google_project_service.main]
+  # The repo must exist *and* the build identity must be able to push before
+  # Terraform starts the function's image build.
+  depends_on = [google_project_service.main, google_artifact_registry_repository_iam_member.refresher_build_image_writer]
 }
