@@ -107,6 +107,30 @@ signals.
 This tests the function, event delivery, and backend rollout, but not the
 pipeline publisher or a genuine alias change.
 
+## Storage retention
+
+`infra/main/buckets.tf` deletes live `pipeline-runs/` objects after 90 days
+and archived generations under `pipeline-runs/`, `pipelines/` and `functions/`
+after 30 days noncurrent. Bucket versioning means that deleting a live run
+output initially archives it; the noncurrent rule reclaims that copy later.
+No lifecycle rule matches `models/`: registered bundles remain available for
+an older `@production` version, regardless of when it was trained. These GCS
+rules take effect on apply, including for objects already past the age limit.
+
+`infra/main/artifact_registry.tf` defines per-repository cleanup policies:
+images older than 30 days can be deleted unless protected by a KEEP rule. The
+backend/pipeline repository keeps tagged versions and at least 10 recent
+versions per package; the function repository keeps at least 10 recent
+versions per package, without keeping every tag forever. These are **versions,
+not deployments**: a build can create multiple manifests. The default
+`gcf-artifacts` repository is not covered; inspect it separately before
+removing its older function builds.
+
+Both repositories have `cleanup_policy_dry_run = false`: deletion is active
+on apply, including for existing images eligible under the rules. Artifact
+Registry runs cleanup asynchronously, typically within a day. The GCS rules
+also take effect on apply.
+
 ## Frontend
 
 Same split as the backend: TF owns the shape (Firebase project enrolment,
