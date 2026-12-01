@@ -93,6 +93,12 @@ contents of private `.env` files or credentials.
   `frontend-deploy`. The hardcoded `"region"` in the same file is the same
   problem, currently inert.
 
+## Comments and documentation
+
+Explain code as it stands: its purpose, non-obvious behaviour and constraints.
+Avoid narrating how a change was made or verified unless that history is needed
+to maintain the current implementation.
+
 ## Further reading
 
 - [docs/deployment.md](docs/deployment.md) — pipeline trigger, backend and
