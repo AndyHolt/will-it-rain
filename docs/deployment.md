@@ -85,17 +85,24 @@ gcloud pubsub topics publish model-promoted --project="$PROJECT_ID" \
   --message='{"version_id":"model-refresher-smoke-test"}'
 ```
 
-Wait for the function logs to report `Revision rollout requested`, then check
-that the **ready** revision changed and health still reports the same model
-version (health may be 200 even with no model, so check the response body):
+Check for a successful Eventarc request to the function, then confirm that
+`MODEL_REFRESH_AT` advanced, the **ready** revision changed, and health still
+reports the same model version (health may be 200 even with no model, so check
+the response body):
 
 ```sh
-gcloud functions logs read model-refresher --gen2 \
-  --project="$PROJECT_ID" --region="$REGION" --limit=30
+gcloud logging read \
+  'resource.type="cloud_run_revision" AND resource.labels.service_name="model-refresher" AND httpRequest.status=200' \
+  --project="$PROJECT_ID" --limit=5 \
+  --format='table(timestamp,httpRequest.status,httpRequest.requestUrl)'
 gcloud run services describe backend --project="$PROJECT_ID" --region="$REGION" \
-  --format='value(status.latestReadyRevisionName)'
+  --format='yaml(status.latestReadyRevisionName,spec.template.spec.containers[0].env)'
 curl -fsS "$BACKEND_URL/api/health"
 ```
+
+The function's `logger.info` messages aren't emitted at its current logging
+level; the request log, refresh timestamp, and ready revision are the success
+signals.
 
 This tests the function, event delivery, and backend rollout, but not the
 pipeline publisher or a genuine alias change.
