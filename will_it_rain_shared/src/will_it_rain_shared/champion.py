@@ -38,10 +38,9 @@ def load_champion(
 ) -> Champion | None:
     """Return the @production version's loaded TrainedModel + registry metadata.
 
-    Returns None on the very first run when no production alias exists yet,
-    so the caller can treat "no champion" as a valid state. All "should have
-    found something but didn't" paths log at WARNING so they can be told apart
-    from the legitimate first-run case (logged at INFO).
+    Only an absent parent or absent production alias means a first run.
+    Registry, artifact and validation failures must abort evaluation rather
+    than authorising a promotion without a champion comparison.
     """
     # `aiplatform.Model("<display_name>@<alias>")` does NOT work — the SDK
     # treats the part before @ as a resource ID, not a display name. So we
@@ -58,6 +57,8 @@ def load_champion(
             model_display_name,
         )
         return None
+    if len(parents) != 1:
+        raise RuntimeError(f"Expected one parent for {model_display_name!r}, found {len(parents)}.")
     parent_resource = parents[0].resource_name
     try:
         production = aiplatform.Model(
@@ -66,42 +67,47 @@ def load_champion(
             location=location,
         )
     except NotFound:
-        logger.warning(
-            "Parent model %s exists but has no @%s alias — promote_op may not have run.",
+        # A parent returned by list could disappear before alias lookup. Only
+        # the absent alias, not a missing/deleted parent, is a first-run case.
+        aiplatform.Model(model_name=parent_resource, project=project, location=location)
+        logger.info(
+            "Parent model %s exists but has no @%s alias — treating as first run.",
             parent_resource,
             production_alias,
         )
         return None
 
     uri = production.uri
-    if uri is None or not uri.startswith("gs://"):
-        logger.warning(
-            "Production version %s has unexpected artifact URI %r — cannot load bundle.",
-            production.version_id,
-            uri,
+    if not uri or not uri.startswith("gs://"):
+        raise RuntimeError(
+            f"Production version {production.version_id} has invalid artifact URI {uri!r}."
         )
-        return None
+    bucket_name, sep, prefix = uri.removeprefix("gs://").partition("/")
+    if not bucket_name or not sep or not prefix.strip("/"):
+        raise RuntimeError(f"Production version {production.version_id} has invalid URI {uri!r}.")
 
-    bucket_name, _, prefix = uri.removeprefix("gs://").partition("/")
     bucket = storage.Client(project=project).bucket(bucket_name)
+    # The artifact URI is a directory; a similarly prefixed sibling (e.g.
+    # models/1234 vs models/12345) cannot satisfy this lookup. More than one
+    # bundle is ambiguous and must not select an arbitrary registry version.
+    directory = prefix.rstrip("/") + "/"
+    bundles = [
+        blob
+        for blob in bucket.list_blobs(prefix=directory)
+        if blob.name.startswith(directory) and blob.name.endswith(".joblib")
+    ]
+    if len(bundles) != 1:
+        raise RuntimeError(
+            f"Expected one .joblib bundle at {uri} for version {production.version_id}, "
+            f"found {len(bundles)}."
+        )
     with TemporaryDirectory() as tmp:
-        for blob in bucket.list_blobs(prefix=prefix):
-            if blob.name.endswith(".joblib"):
-                local_path = Path(tmp) / Path(blob.name).name
-                blob.download_to_filename(str(local_path))
-                logger.info(
-                    "Loaded champion from %s (version %s).",
-                    uri,
-                    production.version_id,
-                )
-                return Champion(
-                    trained_model=TrainedModel.model_validate(joblib.load(local_path)),
-                    version_id=production.version_id,
-                    resource_name=production.resource_name,
-                )
-    logger.warning(
-        "No .joblib blob found at %s for production version %s.",
-        uri,
-        production.version_id,
+        local_path = Path(tmp) / "model.joblib"
+        bundles[0].download_to_filename(str(local_path))
+        trained_model = TrainedModel.model_validate(joblib.load(local_path))
+    logger.info("Loaded champion from %s (version %s).", uri, production.version_id)
+    return Champion(
+        trained_model=trained_model,
+        version_id=production.version_id,
+        resource_name=production.resource_name,
     )
-    return None

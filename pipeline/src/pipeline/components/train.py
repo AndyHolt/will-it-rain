@@ -10,6 +10,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.metrics import f1_score
 
 from pipeline.components.prepare import PreparedData
+from will_it_rain_shared.features import validated_schema_version
 from will_it_rain_shared.predict import PREDICTION_WINDOW_HOURS, TrainedModel
 
 RANDOM_SEED = 42
@@ -37,6 +38,7 @@ def train(
     becomes meaningful. The threshold is then F1-maximised on the same
     calibrated val predictions.
     """
+    schema_version = validated_schema_version(prepared.schema_version)
     X_train = prepared.train[prepared.feature_cols]
     y_train = prepared.train["will_rain"].astype(int)
     X_val = prepared.val[prepared.feature_cols]
@@ -73,6 +75,7 @@ def train(
         feature_cols=list(prepared.feature_cols),
         lag_hours=list(prepared.lag_hours),
         sparse_columns=list(prepared.sparse_columns),
+        schema_version=schema_version,
     )
 
 
@@ -102,6 +105,7 @@ def save_serving_artefacts(trained_model: TrainedModel, directory: str | Path) -
 
     calibrator = trained_model.calibrator
     metadata = {
+        "schema_version": validated_schema_version(trained_model.schema_version),
         "feature_cols": list(trained_model.feature_cols),
         "lag_hours": [int(h) for h in trained_model.lag_hours],
         "sparse_columns": list(trained_model.sparse_columns),

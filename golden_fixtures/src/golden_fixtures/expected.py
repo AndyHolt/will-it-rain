@@ -1,7 +1,7 @@
 """Compute what the Go backend must reproduce, from the Python serving path.
 
-Everything here is derived from the two fixtures already on disk — the model
-that ``model.py`` trained and the payload ``capture.py`` captured — so the
+Everything here is derived from the model trained by ``model.py`` and the
+payload captured by ``capture.py`` — so the
 expectations are pinned to the exact bytes Go reads, not to a second fetch
 that might have moved.
 
@@ -157,7 +157,7 @@ def write_expected(trained_model: TrainedModel, directory: Path) -> Prediction:
     trimmed = forecast.drop(
         columns=[c for c in trained_model.sparse_columns if c in forecast.columns]
     )
-    features = build_features(trimmed, trained_model.lag_hours)
+    features = build_features(trimmed, trained_model.lag_hours, trained_model.schema_version)
     row = features.loc[anchor_utc, trained_model.feature_cols]
 
     expected = {

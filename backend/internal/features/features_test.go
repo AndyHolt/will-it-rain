@@ -10,7 +10,7 @@ import (
 )
 
 // This is the parity assertion the package exists to satisfy: the captured
-// forecast has to assemble into the same seventy values here as it does
+// forecast has to assemble into the same ordered values here as it does
 // through will_it_rain_shared/features.py, in the same order, or the model is
 // scored on a row it was not fitted for.
 func TestVectorMatchesTheGoldenFeatureVector(t *testing.T) {
@@ -32,10 +32,10 @@ func TestVectorMatchesTheGoldenFeatureVector(t *testing.T) {
 }
 
 // The captured payload's missing values are Open-Meteo's behaviour on the day,
-// not a property of the contract — these cases place NaN deliberately, once in
-// a base feature and once in a lagged one, so a bug in either lookup is
-// distinguishable. Their forecasts also sit in a different month and hour from
-// the capture, which is what makes a transposed hour_of_day/month visible.
+// not a property of the contract — these cases place NaNs in base, lag and
+// lead features and omit future hours. Their forecasts also sit in a
+// different month and hour from the capture, which makes a transposed
+// hour_of_day/month visible.
 func TestVectorMatchesTheConstructedEdgeCases(t *testing.T) {
 	cases := readEdgeCases(t)
 	spec := readSpec(t)
@@ -177,8 +177,12 @@ func TestVectorRejectsAnAnchorTheForecastDoesNotCover(t *testing.T) {
 
 func TestParseSpecReadsTheAssemblyFieldsAndIgnoresTheRest(t *testing.T) {
 	spec := readSpec(t)
-	if spec.SchemaVersion != 1 {
-		t.Errorf("old serving.json without schema_version loaded as %d, want 1", spec.SchemaVersion)
+	if spec.SchemaVersion != 2 {
+		t.Errorf("generated serving.json schema_version = %d, want 2", spec.SchemaVersion)
+	}
+	legacy, err := ParseSpec(readTestdata(t, "legacy/serving.json"))
+	if err != nil || legacy.SchemaVersion != 1 {
+		t.Fatalf("pre-discriminator serving.json must still load as v1: spec=%v err=%v", legacy, err)
 	}
 
 	if len(spec.FeatureCols) == 0 {

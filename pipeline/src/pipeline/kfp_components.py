@@ -24,19 +24,28 @@ PIPELINE_IMAGE = f"{IMAGE_REPO}/pipeline:latest"
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
+def resolve_cutoff_op() -> str:
+    """Fix one exclusive UTC cutoff for all tasks (including their retries)."""
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).date().isoformat() + "T00:00:00Z"
+
+
+@dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
 def fetch_forecast_op(
     latitude: float,
     longitude: float,
     start_date: str,
+    cutoff: str,
     forecast: Output[Dataset],
 ) -> None:
-    from datetime import date
-
     from pipeline.components.fetch_forecast import fetch_forecast
+    from pipeline.components.prepare import parse_cutoff
 
-    # End at today's UTC date — keeps the schedule resource's pipeline params
-    # static while the training window grows each week.
-    df = fetch_forecast(latitude, longitude, start_date, date.today().isoformat())
+    # Open-Meteo's end date is inclusive. Keep the cutoff-stamped total for
+    # (cutoff-1h, cutoff], but never use later timestamps as anchors.
+    end_date = parse_cutoff(cutoff).date().isoformat()
+    df = fetch_forecast(latitude, longitude, start_date, end_date)
     df.to_parquet(forecast.path)
 
 
@@ -44,13 +53,17 @@ def fetch_forecast_op(
 def fetch_observations_op(
     site_code: str,
     start_date: str,
+    cutoff: str,
     observations: Output[Dataset],
 ) -> None:
     from datetime import date
 
     from pipeline.components.fetch_observations import fetch_observations
+    from pipeline.components.prepare import parse_cutoff
 
-    df = fetch_observations(site_code, date.fromisoformat(start_date))
+    df = fetch_observations(
+        site_code, date.fromisoformat(start_date), parse_cutoff(cutoff).to_pydatetime()
+    )
     df.to_parquet(observations.path)
 
 
@@ -58,6 +71,7 @@ def fetch_observations_op(
 def prepare_op(
     forecast: Input[Dataset],
     observations: Input[Dataset],
+    cutoff: str,
     prepared: Output[Artifact],
 ) -> None:
     import joblib
@@ -67,7 +81,7 @@ def prepare_op(
 
     forecast_df = pd.read_parquet(forecast.path)
     observations_df = pd.read_parquet(observations.path)
-    result = prepare(forecast_df, observations_df)
+    result = prepare(forecast_df, observations_df, cutoff=cutoff)
     joblib.dump(result, prepared.path)
 
 
@@ -92,6 +106,7 @@ def train_op(
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
 def evaluate_op(
     prepared: Input[Artifact],
+    forecast: Input[Dataset],
     challenger_bundle: Input[Model],
     project: str,
     location: str,
@@ -106,6 +121,7 @@ def evaluate_op(
     still visible via `metrics` and the serialised `evaluation` artifact.
     """
     import joblib
+    import pandas as pd
 
     from pipeline.components.evaluate import evaluate
     from will_it_rain_shared.champion import load_champion
@@ -119,7 +135,13 @@ def evaluate_op(
         project=project,
         location=location,
     )
-    result = evaluate(prepared_data, challenger, champion.trained_model if champion else None)
+    forecast_df = pd.read_parquet(forecast.path)
+    result = evaluate(
+        prepared_data,
+        challenger,
+        champion.trained_model if champion else None,
+        forecast=forecast_df,
+    )
     joblib.dump(result, evaluation.path)
 
     metrics.log_metric("challenger_f1", result.challenger.f1)

@@ -15,6 +15,7 @@ from pipeline.kfp_components import (
     promote_op,
     publish_promotion_op,
     register_op,
+    resolve_cutoff_op,
     train_op,
 )
 
@@ -35,9 +36,11 @@ def will_it_rain_pipeline(
     artefacts_bucket: str,
     model_display_name: str = DEFAULT_MODEL_DISPLAY_NAME,
 ) -> None:
-    # Caching off on the fetch tasks: their outputs depend on wall-clock time
-    # (new observations arrive daily), but their inputs don't change, so KFP
-    # would otherwise short-circuit to stale snapshots on every re-run.
+    # The cutoff is resolved once per run and reused on task retry; disable
+    # caching so a later pipeline run cannot reuse an earlier day's cutoff.
+    cutoff = resolve_cutoff_op().set_caching_options(False)
+    # Caching off on the fetch tasks: observations can arrive late even for
+    # the same cutoff, so a repeat run must fetch again.
     # Downstream tasks keep caching on — they'll cache-miss naturally when
     # the fresh fetch outputs differ.
     # The forecast fetch also retries at the task level, on top of the HTTP
@@ -50,6 +53,7 @@ def will_it_rain_pipeline(
             latitude=latitude,
             longitude=longitude,
             start_date=training_window_start_date,
+            cutoff=cutoff.output,
         )
         .set_caching_options(False)
         .set_retry(num_retries=1, backoff_duration="120s")
@@ -57,16 +61,19 @@ def will_it_rain_pipeline(
     fetch_observations = fetch_observations_op(
         site_code=site_code,
         start_date=training_window_start_date,
+        cutoff=cutoff.output,
     ).set_caching_options(False)
     prepare = prepare_op(
         forecast=fetch_forecast.outputs["forecast"],
         observations=fetch_observations.outputs["observations"],
+        cutoff=cutoff.output,
     )
     train = train_op(
         prepared=prepare.outputs["prepared"],
     )
     evaluate = evaluate_op(
         prepared=prepare.outputs["prepared"],
+        forecast=fetch_forecast.outputs["forecast"],
         challenger_bundle=train.outputs["bundle"],
         project=project,
         location=location,

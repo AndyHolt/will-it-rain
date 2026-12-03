@@ -1,16 +1,17 @@
 """Construct the cases a captured forecast cannot be relied on to contain.
 
-Two behaviours matter to the Go port and neither is pinned by
-``expected.json``:
+The live capture cannot guarantee missing values, forecast-hour gaps, or
+calibration probes at particular knots. Pin those cases explicitly here:
 
 *Missing features.* LightGBM sends NaN down a split's learned default
 direction, so a missing value is not the same as a zero. The live payload does
-happen to carry NaN — ``ukmo_uk_deterministic_2km__showers`` comes back empty,
-taking 4 of the 70 features with it — but that is Open-Meteo's behaviour on
-the day, not a property of the contract. If they ever populate the column the
-coverage vanishes and no test goes red. So the NaN is placed here deliberately,
-in named columns, at known offsets from the anchor: once in a base feature and
-once in a lagged one, so a Go bug in either lookup is distinguishable.
+happen to carry NaN — ``ukmo_uk_deterministic_2km__showers`` was empty in
+one captured response — but that is Open-Meteo's behaviour on the day, not
+a property of the contract. If they populate the column, the live capture
+alone no longer exercises NaN scoring. So NaNs are placed here deliberately,
+in named columns, at known offsets from the anchor: in a base feature, a lag,
+and leads 1 and 4. A missing future timestamp is a separate case: neither
+implementation may substitute the next row for the absent hour.
 
 *Isotonic calibration at its edges.* Evaluating the calibrator is linear
 interpolation between knots, held flat beyond the outermost pair by
@@ -42,10 +43,9 @@ EDGE_CASES_FILENAME = "edge_cases.json"
 # `hour_of_day` and `month`: if Go transposed the two seasonal features, the
 # captured fixture alone (21:00 in August) would not necessarily catch it.
 _START = pd.Timestamp("2026-01-15T00:00:00Z")
-_HOURS = 8
+_HOURS = 12
 
-# The anchor sits far enough in for every lag to resolve, with rows after it,
-# as in a real forecast window.
+# The anchor has every lag and all four future hours in the base case.
 _ANCHOR_INDEX = 5
 
 # Synthetic but plausible: a wet, overcast, breezy hour drifting slowly over
@@ -72,25 +72,53 @@ _MODEL_OFFSET: dict[str, float] = {
     "ecmwf_ifs": 0.35,
 }
 
-# `(name, description, [(hours before the anchor, column)])`. The columns are
+# `(name, description, [(hours before the anchor, column)], missing future hours)`.
+# Negative hours-before offsets designate future leads. The columns are
 # named explicitly rather than picked programmatically: which feature is
 # missing is the substance of the case, and it should be readable from the
 # fixture without running the generator.
-_MISSING_VALUE_CASES: list[tuple[str, str, list[tuple[int, str]]]] = [
+_MISSING_VALUE_CASES: list[tuple[str, str, list[tuple[int, str]], list[int]]] = [
     (
         "all_present",
-        "Control: no missing values, so the two cases below differ only by their NaN.",
+        "Control: no missing values or hours; every lag and lead is populated.",
+        [],
         [],
     ),
     (
         "nan_in_base_feature",
         "NaN at the anchor hour, so the base feature is missing and its lags are not.",
         [(0, "ukmo_uk_deterministic_2km__precipitation")],
+        [],
     ),
     (
         "nan_in_lagged_feature",
         "NaN two hours before the anchor, so only the __lag2h feature is missing.",
         [(2, "ecmwf_ifs__cloud_cover")],
+        [],
+    ),
+    (
+        "nan_in_first_lead",
+        "Forecast T+1 has a null temperature; T+2 is not borrowed as lead1h.",
+        [(-1, "ecmwf_ifs__temperature_2m")],
+        [],
+    ),
+    (
+        "nan_in_end_hour_total",
+        "Forecast rainfall stamped T+4 is NaN for (T+3h,T+4h].",
+        [(-4, "ukmo_uk_deterministic_2km__precipitation")],
+        [],
+    ),
+    (
+        "missing_first_lead_hour",
+        "Forecast T+1 is absent, while T+2 is present with a distinct value.",
+        [],
+        [1],
+    ),
+    (
+        "missing_end_hour_total",
+        "Forecast T+4 is absent; lead4h totals are NaN, not T+5 values.",
+        [],
+        [4],
     ),
 ]
 
@@ -114,18 +142,20 @@ def _prediction_case(
     name: str,
     description: str,
     missing: list[tuple[int, str]],
+    missing_hours: list[int],
 ) -> dict[str, object]:
     """Score one constructed forecast and record its inputs and outputs."""
     forecast = _build_forecast()
     anchor_utc = forecast.index[_ANCHOR_INDEX]
     for hours_before, column in missing:
         forecast.loc[anchor_utc - pd.Timedelta(hours=hours_before), column] = float("nan")
+    forecast = forecast.drop([anchor_utc + pd.Timedelta(hours=h) for h in missing_hours])
 
     prediction = predict_from_model(trained_model, forecast, anchor_utc)
     trimmed = forecast.drop(
         columns=[c for c in trained_model.sparse_columns if c in forecast.columns]
     )
-    features = build_features(trimmed, trained_model.lag_hours)
+    features = build_features(trimmed, trained_model.lag_hours, trained_model.schema_version)
     row = features.loc[anchor_utc, trained_model.feature_cols]
 
     return {
@@ -188,8 +218,8 @@ def _calibration_cases(trained_model: TrainedModel) -> list[dict[str, object]]:
 def write_edge_cases(trained_model: TrainedModel, directory: Path) -> tuple[int, int]:
     """Write ``edge_cases.json`` out; returns the count of cases of each kind."""
     prediction_cases = [
-        _prediction_case(trained_model, name, description, missing)
-        for name, description, missing in _MISSING_VALUE_CASES
+        _prediction_case(trained_model, name, description, missing, missing_hours)
+        for name, description, missing, missing_hours in _MISSING_VALUE_CASES
     ]
     calibration_cases = _calibration_cases(trained_model)
 

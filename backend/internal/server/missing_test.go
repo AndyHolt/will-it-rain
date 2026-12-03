@@ -60,8 +60,8 @@ const (
 	absentMessage = "the forecast does not supply"
 )
 
-// The captured forecast is the live case: four of seventy features have no
-// value because ukmo_uk_deterministic_2km__showers comes back empty. That is
+// The captured forecast is the live case: the showers inputs can have no
+// value across anchor, lags and leads. That is
 // Open-Meteo's routine behaviour, so it is counted at INFO and nothing is
 // warned about.
 func TestPredictCountsTheFeaturesWithNoValue(t *testing.T) {
@@ -75,11 +75,11 @@ func TestPredictCountsTheFeaturesWithNoValue(t *testing.T) {
 	if len(reported) != 1 {
 		t.Fatalf("got %d lines counting missing values, want 1: %v", len(reported), logs())
 	}
-	if got := reported[0]["features_without_value"]; got != float64(4) {
-		t.Errorf("features_without_value = %v, want 4", got)
+	if got := reported[0]["features_without_value"]; got != float64(8) {
+		t.Errorf("features_without_value = %v, want 8 for anchor, lags and leads", got)
 	}
-	if got := reported[0]["features_total"]; got != float64(70) {
-		t.Errorf("features_total = %v, want 70", got)
+	if got := reported[0]["features_total"]; got != float64(len(server.model.spec.FeatureCols)) {
+		t.Errorf("features_total = %v, want %d", got, len(server.model.spec.FeatureCols))
 	}
 	if got := reported[0]["level"]; got != "INFO" {
 		t.Errorf("level = %v, want INFO: a value Open-Meteo did not send is routine", got)
@@ -101,7 +101,7 @@ func TestPredictWarnsWhenTheForecastLacksAColumn(t *testing.T) {
 	server, logs := newRecordingServer(t,
 		stubFetcher{forecast: frame}, parseTime(t, expected.NowUTC))
 
-	// Still 200: four features are already missing routinely, so on a service
+	// Still 200: showers features are already missing routinely, so on a service
 	// that scales to zero, refusing would turn drift into an outage at the
 	// next cold start.
 	if recorder := get(t, server, "/api/predict"); recorder.Code != 200 {

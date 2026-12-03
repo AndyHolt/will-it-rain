@@ -59,6 +59,7 @@ def _prepared_data() -> PreparedData:
         feature_cols=FEATURE_COLS,
         lag_hours=(1, 2, 3),
         sparse_columns=("ecmwf_ifs__showers",),
+        schema_version=1,
     )
 
 
@@ -102,6 +103,7 @@ def test_native_model_scores_identically_to_the_bundle(serving_dir, trained_mode
 
 
 def test_metadata_matches_the_trained_model(metadata: dict, trained_model: TrainedModel):
+    assert metadata["schema_version"] == trained_model.schema_version == 1
     assert metadata["feature_cols"] == trained_model.feature_cols
     assert metadata["lag_hours"] == list(trained_model.lag_hours)
     assert metadata["sparse_columns"] == list(trained_model.sparse_columns)
