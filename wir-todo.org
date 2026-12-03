@@ -134,3 +134,34 @@ But this also means we're not using all available information at inference time.
 
 I want to run an experiment to change the model to use data from the full
 forecast window for both training and prediction.
+* TODO model improvement: add more features from forecasts
+Need to identify which features are available & relevant
+* TODO model improvement: consider shorter val/test periods
+The challenge that led to using longer val & test windows is seasonality,
+wanting to capture close to a full annual season in validation and test to get
+full coverage.
+
+Perhaps a better model would be to view each model retraining as only intending
+to serve a short window, and so being well tuned to the season in view. This
+would mean a shorter validation and test period is higher signal, as it relates
+more closely to the current season.
+
+Pressing this approach even further is to use all available data for
+training/validation, with no test period, and always using the latest model
+retraining for inference for the next week.
+* TODO dependabot
+* TODO model experiment: consider changing number of past lags
+Currently four hours of forecast data are used for training & inference,
+matching the prediction window, but covering 3 hours ago to the present.
+
+It would be worth experimenting with different lag windows to see if this
+improves things.
+
+E.g. try 24 hours, 12 hours, 6 hours, 4 hours, 1 hour.
+* TODO review current fixed start date of 12 May 2023
+Was this chosen as a data-availability constraint? Or as 3 years from when I
+first set it up?
+
+Should this be modified so that there's a fixed-length sliding window of data
+brought in? Or maintained as a fixed starting date (current value may or may not
+be the correct one), with amoung of data available for training growing over time?
