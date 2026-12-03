@@ -5,7 +5,12 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from will_it_rain_shared.features import DEFAULT_LAG_HOURS, FeatureSchema, build_features
+from will_it_rain_shared.features import (
+    DEFAULT_LAG_HOURS,
+    FeatureSchema,
+    build_features,
+    canonical_utc_index,
+)
 from will_it_rain_shared.predict import PREDICTION_WINDOW_HOURS
 
 DEFAULT_SPARSE_COLUMNS: tuple[str, ...] = ("ecmwf_ifs__showers",)
@@ -108,10 +113,12 @@ def prepare(
     from will_it_rain_shared.features import _utc_hourly_index
 
     _utc_hourly_index(forecast)
-    forecast = forecast.loc[forecast.index <= end]
+    forecast = forecast.loc[forecast.index <= end].copy()
+    forecast.index = canonical_utc_index(forecast.index)
     # No post-cutoff station reading can contribute to a label.
     observations = observations.loc[observations.index < end]
     labels = build_labels(observations, window_hours, rain_threshold_mm)
+    labels.index = canonical_utc_index(labels.index)
     trimmed = forecast.drop(columns=[c for c in sparse_columns if c in forecast.columns])
     features = build_features(trimmed, lag_hours, FeatureSchema.UTC_HOURLY_FULL_WINDOW)
     dataset = features.join(labels["will_rain"], how="inner")

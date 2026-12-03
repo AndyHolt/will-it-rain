@@ -1,6 +1,7 @@
 """Offline head-to-head scoring on one raw forecast artifact and shared labels."""
 
 from typing import cast
+from zoneinfo import ZoneInfo
 
 import json
 
@@ -26,8 +27,10 @@ from will_it_rain_shared.predict import TrainedModel
 CUTOFF = "2026-01-09T00:00:00Z"
 
 
-def example(tmp_path):
+def example(tmp_path, *, mixed_datetime_units=False):
     hours = pd.date_range(end=CUTOFF, periods=193, freq="h")
+    if mixed_datetime_units:
+        hours = hours.as_unit("ms").tz_convert(ZoneInfo("UTC"))
     forecast = pd.DataFrame(
         {
             "ukmo_uk_deterministic_2km__precipitation": np.arange(len(hours), dtype=float) / 10,
@@ -40,6 +43,8 @@ def example(tmp_path):
     # the shared anchors, not grid/shift its train/test subset.
     forecast = forecast.drop(hours[170])
     halves = pd.date_range(hours[0], CUTOFF, freq="30min", inclusive="left")
+    if mixed_datetime_units:
+        halves = halves.as_unit("us").tz_convert(ZoneInfo("UTC"))
     observations = pd.DataFrame(
         {"pluvio": [0.1 if t.hour % 8 == 0 else 0.0 for t in halves]}, index=halves
     )
@@ -91,6 +96,18 @@ def test_v1_vs_v2_same_anchors_labels_and_original_row_shift(tmp_path):
     assert result.champion.f1 == 0.0
     assert result.challenger.f1 > result.champion.f1 + 0.01
     assert result.challenger.f1 >= result.baselines.persistence.f1
+
+
+def test_mixed_parquet_and_observation_datetime_units_keep_shared_anchors(tmp_path):
+    raw, prepared = example(tmp_path, mixed_datetime_units=True)
+    assert raw.index.unit == "ms"
+    assert prepared.test.index.dtype == pd.DatetimeTZDtype(unit="ns", tz="UTC")
+    assert prepared.test.index.is_unique
+    challenger = bundle(raw, prepared, 2, 0.0)
+    champion = bundle(raw, prepared, 1, 2.0)
+    result = evaluate(prepared, challenger, champion, forecast=raw)
+    assert result.n_test_rows == len(prepared.test)
+    assert result.champion is not None
 
 
 def test_v2_vs_v2_champion_win_and_first_run(tmp_path, monkeypatch):

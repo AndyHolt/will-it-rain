@@ -7,7 +7,11 @@ import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 from pipeline.components.prepare import PreparedData
-from will_it_rain_shared.features import build_features, validated_schema_version
+from will_it_rain_shared.features import (
+    build_features,
+    canonical_utc_index,
+    validated_schema_version,
+)
 from will_it_rain_shared.predict import TrainedModel
 
 PERSISTENCE_WINDOW_HOURS = 4
@@ -168,6 +172,9 @@ def _matrix_for_model(
     validated_schema_version(model.schema_version)
     trimmed = forecast.drop(columns=[c for c in model.sparse_columns if c in forecast.columns])
     features = build_features(trimmed, model.lag_hours, model.schema_version)
+    # For v1, shift the original rows before normalizing their index: changing
+    # the timestamps must not change which raw row supplies each legacy lag.
+    features.index = canonical_utc_index(features.index)
     if (
         not features.index.is_unique
         or not anchors.is_unique
