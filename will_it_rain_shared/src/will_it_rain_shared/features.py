@@ -64,6 +64,18 @@ def build_row_shifted_anchor_features(
     return features
 
 
+def canonical_utc_index(index: pd.Index) -> pd.DatetimeIndex:
+    """Use one UTC timezone representation and nanosecond unit for joins/comparison.
+
+    Parquet and upstream APIs can produce different datetime units and UTC
+    tzinfo implementations for the same hours. Combining those indexes can
+    fall back to an object index, which fails exact index comparisons.
+    """
+    if not isinstance(index, pd.DatetimeIndex) or index.tz is None or str(index.tz) != "UTC":
+        raise ValueError("Expected a timezone-aware UTC DatetimeIndex.")
+    return index.tz_convert("UTC").as_unit("ns")
+
+
 def _utc_hourly_index(forecast: pd.DataFrame) -> pd.DatetimeIndex:
     index = forecast.index
     if not isinstance(index, pd.DatetimeIndex):
