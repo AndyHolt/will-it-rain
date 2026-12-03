@@ -10,10 +10,10 @@ from dataclasses import dataclass
 
 import lightgbm as lgb
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from sklearn.isotonic import IsotonicRegression
 
-from will_it_rain_shared.features import build_features
+from will_it_rain_shared.features import FeatureSchema, build_features, validated_schema_version
 
 # Forward window the model predicts over. Used at train time as the label
 # horizon (build_labels) and at serve time as the reported window end. These
@@ -44,6 +44,13 @@ class TrainedModel(BaseModel):
     feature_cols: list[str]
     lag_hours: list[int]
     sparse_columns: list[str]
+    # Old joblib dictionaries have no discriminator and must remain v1.
+    schema_version: int = FeatureSchema.ROW_SHIFTED_ANCHOR_LAGS
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def supported_schema(cls, version: object) -> int:
+        return validated_schema_version(version)
 
 
 @dataclass(frozen=True)
@@ -62,18 +69,20 @@ def predict_from_model(
 ) -> Prediction:
     """Predict will_rain at ``anchor_utc`` using a trained model.
 
-    ``forecast`` must contain at least ``anchor_utc`` and the preceding
-    ``max(lag_hours)`` hourly rows so lagged features are populated. The
-    sparse columns the model was trained without are dropped first.
+    The sparse columns the model was trained without are dropped first.
+    v1 keeps row-based shifts; v2 looks up exact UTC hours including future
+    leads, leaving uncovered/missing hours as NaN.
     """
     trimmed = forecast.drop(columns=[c for c in model.sparse_columns if c in forecast.columns])
-    features = build_features(trimmed, model.lag_hours)
+    features = build_features(trimmed, model.lag_hours, model.schema_version)
 
     if anchor_utc not in features.index:
         raise KeyError(
             f"anchor_utc {anchor_utc} not present in forecast index "
             f"(range: {features.index.min()} → {features.index.max()})."
         )
+    if list(features.columns) != model.feature_cols:
+        raise ValueError("Bundle feature_cols do not match its schema's ordered feature columns.")
     row = features.loc[[anchor_utc], model.feature_cols]
 
     raw = float(model.model.predict_proba(row)[:, 1][0])
