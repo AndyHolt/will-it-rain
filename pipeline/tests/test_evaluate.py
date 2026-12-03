@@ -2,6 +2,8 @@
 
 from typing import cast
 
+import json
+
 import joblib
 import lightgbm as lgb
 import numpy as np
@@ -17,6 +19,7 @@ from pipeline.components.evaluate import (
 )
 from pipeline.components.prepare import prepare
 from pipeline.components.promote import promote
+from pipeline.components.train import save_bundle, save_serving_artefacts, train
 from will_it_rain_shared.features import build_features
 from will_it_rain_shared.predict import TrainedModel
 
@@ -123,6 +126,20 @@ def test_v2_vs_v2_champion_win_and_first_run(tmp_path, monkeypatch):
     assert first.champion is None
     assert promote(registry_model, first, project="test", location="test")
     assert len(version.versioning_registry.calls) == 2
+
+
+def test_trained_v2_bundle_and_serving_metadata_agree_with_evaluation(tmp_path):
+    raw, prepared = example(tmp_path)
+    trained = train(prepared, n_estimators=12, early_stopping_rounds=3)
+    save_bundle(trained, tmp_path / "bundle.joblib")
+    save_serving_artefacts(trained, tmp_path / "serving")
+    loaded = TrainedModel.model_validate(joblib.load(tmp_path / "bundle.joblib"))
+    serving = json.loads((tmp_path / "serving" / "serving.json").read_text())
+    assert prepared.schema_version == loaded.schema_version == serving["schema_version"] == 2
+    assert serving["feature_cols"] == loaded.feature_cols == prepared.feature_cols
+    assert serving["lag_hours"] == loaded.lag_hours == list(prepared.lag_hours)
+    assert serving["sparse_columns"] == loaded.sparse_columns == list(prepared.sparse_columns)
+    assert evaluate(prepared, loaded, forecast=raw).n_test_rows == len(prepared.test)
 
 
 def test_schema_mismatch_unknown_and_inconsistent_source_fail(tmp_path):

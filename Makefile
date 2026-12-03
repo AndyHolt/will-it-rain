@@ -341,6 +341,8 @@ clean:
 # trained model (model.txt, serving.json), one raw Open-Meteo FlatBuffers
 # response (forecast.fb), and the outputs the Python serving path produces
 # from the two (expected.json), written to backend/testdata and checked in.
+# backend/testdata/legacy/ preserves the pre-discriminator v1 artefacts and
+# expected prediction for rollback compatibility; this target does not rewrite it.
 #
 # No GCP: the model is trained here over a fixed date window rather than
 # downloaded from the registry, so this needs no credentials and isn't gated

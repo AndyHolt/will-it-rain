@@ -31,6 +31,75 @@ publishes it.
 **Never switch the scheduler to `templateUri`** — Vertex's `templateUri` code
 path mis-parses KFP 2.x YAML. Keep the inline `pipelineSpec` body.
 
+## Full-window model rollout
+
+The pipeline trains a v2 full-window challenger while retaining a v1
+`@production` champion until the ordinary promotion decision passes. Both
+models are evaluated on identical complete COSMOS-labelled test anchors from
+one raw historical-forecast artifact, but each rebuilds its own versioned
+features. A genuine missing alias is the only first-run promotion case; a
+broken champion artifact or unknown schema aborts the run. The persistence
+baseline still gates registration, and promotion still requires challenger F1
+strictly greater than champion F1 + 0.01. **Do not clear `@production` to
+switch schemas.** A losing challenger leaves the v1 alias unchanged.
+
+At anchor T=10:00 UTC and outcome [10:00,14:00), v2 keeps the anchor,
+`__lag1h`–`__lag3h` and calendar features. Instantaneous forecasts have
+`__lead1h`–`__lead3h` (stamps 11:00–13:00); Open-Meteo rainfall totals are
+**end-stamped**, so `__lead1h`–`__lead4h` cover (10:00,14:00] in four hourly
+intervals. In particular, the total stamped 14:00 covers 13:00–14:00, and
+the unsuffixed total stamped 10:00 is *past* context. Missing forecast hours
+or values remain NaN; they are not borrowed from an adjacent hour. The
+`ecmwf_ifs__showers` column remains excluded as sparse. Column order is
+base variables in fetch order, each lag (1–3) in base order, leads (1–3) in
+base order, lead 4 totals only, then `hour_of_day` and `month`. The ordered
+`feature_cols` and `schema_version` in both the joblib bundle and
+`serving.json` must match. Absent version on an older artifact means v1; the
+backend continues to load it for rollbacks and v1 champion comparisons.
+
+The run resolves a single exclusive UTC-midnight cutoff for all components.
+The forecast fetch includes the cutoff-stamped end-hour total, but no anchor
+later than cutoff−4h qualifies. Each COSMOS label requires all eight exact
+half-hour readings for the next four hours; delayed or null readings exclude
+only affected anchors. Train/validation/test use chronological fixed
+60/20/20 boundaries, purging windows that cross a later fold. This is not
+identical to the [historical experiment](full-window-forecast-experiment.md):
+its reported F1 gains use stitched historical forecasts and do **not** prove
+a gain from one live forecast or measure this exact production data path.
+Review live lead coverage/missingness for both models before promotion;
+consider a monitored/canary observation period if that skew is substantial.
+
+For a release, with separate deployment approval:
+
+1. Record the current `@production` version, backend image digest/revision
+   and `/api/health` model version, and retain a known-good backend image and
+   registered v1 bundle. Build and deploy the compatible backend first with
+   `make backend-image` and `make backend-deploy`; verify that it still serves
+   the v1 alias and `/api/predict` returns a valid four-hour answer.
+2. Publish the pipeline image and YAML with `make deploy-pipeline`. It stages
+   the spec in GCS; the scheduler's **inline** `pipelineSpec` is captured by
+   Terraform at plan/apply time, so review `make tf-plan` and apply only with
+   separate authorization before trusting the weekly schedule. Alternatively
+   run an explicitly authorized one-off with
+   `make trigger-pipeline-from-local`, or wait until the scheduled spec and
+   image have both been updated and verified. No image push alone rolls the
+   Cloud Run backend.
+3. Inspect the run's F1 metrics, shared test anchor count, schema metadata,
+   baseline/epsilon gate, alias decision and refresher event. Confirm the
+   latest **ready** Cloud Run revision and `/api/health` model version agree
+   with the alias; check `/api/predict` and missing-lead/absent-column logs.
+   Historical F1 is not a live accuracy estimate: monitor observed outcomes,
+   errors and lead coverage after release.
+
+If registration or promotion fails, leave the old alias in place and diagnose
+before retrying. If a v2 alias succeeds but the new backend revision fails,
+restore the known-good backend revision/image **and** move `@production` back
+to the retained v1 version using a reviewed, authorized alias update. Rolling
+back Go code alone cannot serve a v2 alias. Verify ready revision, health,
+prediction and version after rollback. Keep the v1 artifacts (the `models/`
+GCS prefix has no lifecycle deletion) so this remains possible. Later v2→v2
+weekly runs follow the same comparison policy.
+
 ## Backend
 
 Cloud Run never auto-rolls on a new image push: each revision is pinned to a
