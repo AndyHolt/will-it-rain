@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from will_it_rain_shared.features import DEFAULT_LAG_HOURS, build_features
+from will_it_rain_shared.features import DEFAULT_LAG_HOURS, FeatureSchema, build_features
 from will_it_rain_shared.predict import PREDICTION_WINDOW_HOURS
 
 DEFAULT_SPARSE_COLUMNS: tuple[str, ...] = ("ecmwf_ifs__showers",)
@@ -21,32 +21,61 @@ class PreparedData:
     sparse_columns: Sequence[str]
 
 
+def parse_cutoff(cutoff: str | pd.Timestamp) -> pd.Timestamp:
+    """Require an exclusive UTC midnight, shared across all pipeline tasks."""
+    timestamp = pd.Timestamp(cutoff)
+    if (
+        pd.isna(timestamp)
+        or timestamp.tz is None
+        or str(timestamp.tz) != "UTC"
+        or timestamp != timestamp.floor("D")
+    ):
+        raise ValueError("cutoff must be a UTC midnight.")
+    assert isinstance(timestamp, pd.Timestamp)
+    return timestamp
+
+
 def build_labels(
     observations: pd.DataFrame,
     window_hours: int = PREDICTION_WINDOW_HOURS,
     rain_threshold_mm: float = 0.1,
 ) -> pd.DataFrame:
-    """Label hourly anchors as rain/no-rain over a forward window.
+    """Require all eight exact half-hour readings for each four-hour label.
 
-    ``observations`` is the half-hourly pluvio frame returned by
-    ``fetch_observations``. Returns a frame with the same hourly UTC index,
-    ``max_hourly_mm`` (forward window max of hourly totals) and ``will_rain``
-    (bool, max ≥ ``rain_threshold_mm``). The last ``window_hours - 1`` rows
-    are dropped because their forward window is incomplete.
+    COSMOS readings are indexed by half-hour *start*, unlike Open-Meteo's
+    end-stamped hourly rainfall totals. A window is rainy if any one of its
+    complete hourly totals reaches the threshold.
     """
-    hourly = observations["pluvio"].resample("1h").sum()
-    forward_max = pd.concat(
-        [hourly.shift(-i) for i in range(window_hours)],
-        axis=1,
-    ).max(axis=1)
+    if window_hours < 1:
+        raise ValueError("window_hours must be positive.")
+    index = observations.index
+    if not isinstance(index, pd.DatetimeIndex):
+        raise TypeError("observations must have a DatetimeIndex.")
+    if (
+        index.tz is None
+        or str(index.tz) != "UTC"
+        or index.hasnans
+        or not index.is_unique
+        or not index.is_monotonic_increasing
+        or (index.to_series() != index.to_series().dt.floor("30min")).any()
+    ):
+        raise ValueError("observations must have sorted, unique, exact UTC half-hour timestamps.")
+    if index.empty:
+        return pd.DataFrame(columns=["max_hourly_mm", "will_rain"], index=index)
 
-    labels = pd.DataFrame(
-        {"max_hourly_mm": forward_max, "will_rain": forward_max >= rain_threshold_mm}
-    ).dropna()
-
-    if window_hours > 1:
-        labels = labels.iloc[: -(window_hours - 1)]
-    return labels
+    # Reindexing makes missing half-hours explicit. min_count=2 prevents an
+    # absent or null reading from becoming a dry hour.
+    grid = observations["pluvio"].reindex(
+        pd.date_range(
+            index[0].floor("h"), index[-1].floor("h") + pd.Timedelta(minutes=30), freq="30min"
+        )
+    )
+    hourly = grid.resample("1h").sum(min_count=2)
+    forward_max = pd.concat([hourly.shift(-i) for i in range(window_hours)], axis=1).max(
+        axis=1, skipna=False
+    )
+    complete = forward_max.dropna()
+    return pd.DataFrame({"max_hourly_mm": complete, "will_rain": complete >= rain_threshold_mm})
 
 
 def prepare(
@@ -58,32 +87,55 @@ def prepare(
     val_frac: float = 0.20,
     window_hours: int = PREDICTION_WINDOW_HOURS,
     rain_threshold_mm: float = 0.1,
+    *,
+    cutoff: str | pd.Timestamp,
 ) -> PreparedData:
-    """Build the training dataset and split chronologically into train/val/test.
+    """Split shared eligible anchors by position, then purge overlapping windows.
 
-    Sparse forecast columns are dropped (their values are mostly NaN for older
-    rows and would create a distribution shift across the time-ordered splits).
-    LightGBM tolerates remaining NaNs natively, so rows are only dropped when
-    the label is missing.
+    Sparse forecast columns are removed before feature construction. Other
+    missing forecast values remain NaN (LightGBM handles them); only incomplete
+    *observation labels* disqualify an anchor. Split boundaries are never moved
+    after purging, so no target or lead crosses into the following fold.
     """
-    forecast = forecast.drop(columns=[c for c in sparse_columns if c in forecast.columns])
+    end = parse_cutoff(cutoff)
+    if not 0 < train_frac < 1 or not 0 < val_frac < 1 or train_frac + val_frac >= 1:
+        raise ValueError("train_frac and val_frac must leave a nonempty test fraction.")
+    if window_hours != PREDICTION_WINDOW_HOURS:
+        raise ValueError("v2 features require a four-hour prediction window.")
+    # Validate the entire fetched index before filtering; do not silently
+    # accept malformed/duplicate timestamps beyond the cutoff.
+    from will_it_rain_shared.features import _utc_hourly_index
 
+    _utc_hourly_index(forecast)
+    forecast = forecast.loc[forecast.index <= end]
+    # No post-cutoff station reading can contribute to a label.
+    observations = observations.loc[observations.index < end]
     labels = build_labels(observations, window_hours, rain_threshold_mm)
-    features = build_features(forecast, lag_hours)
-
+    trimmed = forecast.drop(columns=[c for c in sparse_columns if c in forecast.columns])
+    features = build_features(trimmed, lag_hours, FeatureSchema.UTC_HOURLY_FULL_WINDOW)
     dataset = features.join(labels["will_rain"], how="inner")
-    dataset = dataset[dataset["will_rain"].notna()]
+    dataset = dataset.loc[dataset.index + pd.Timedelta(hours=window_hours) <= end]
 
     n = len(dataset)
     train_end = int(n * train_frac)
     val_end = int(n * (train_frac + val_frac))
+    train = dataset.iloc[:train_end]
+    val = dataset.iloc[train_end:val_end]
+    test = dataset.iloc[val_end:]
+    duration = pd.Timedelta(hours=window_hours)
+    if not val.empty:
+        train = train.loc[train.index + duration <= val.index[0]]
+    if not test.empty:
+        val = val.loc[val.index + duration <= test.index[0]]
+    for name, fold in (("train", train), ("val", val), ("test", test)):
+        if fold.empty or fold["will_rain"].nunique() != 2:
+            raise ValueError(f"{name} fold is empty or has only one label class.")
 
-    feature_cols = [c for c in dataset.columns if c != "will_rain"]
     return PreparedData(
-        train=dataset.iloc[:train_end],
-        val=dataset.iloc[train_end:val_end],
-        test=dataset.iloc[val_end:],
-        feature_cols=feature_cols,
+        train=train,
+        val=val,
+        test=test,
+        feature_cols=list(features.columns),
         lag_hours=lag_hours,
         sparse_columns=sparse_columns,
     )

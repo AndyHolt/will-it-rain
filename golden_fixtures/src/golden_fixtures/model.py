@@ -34,7 +34,7 @@ def train_serving_artefacts(
     """
     forecast = fetch_forecast(latitude, longitude, TRAINING_START, TRAINING_END)
     observations = fetch_observations(site_code, TRAINING_START, TRAINING_END)
-    prepared = prepare(forecast, observations)
+    prepared = prepare(forecast, observations, cutoff=TRAINING_END.isoformat() + "T00:00:00Z")
     trained_model = train(prepared)
     save_serving_artefacts(trained_model, directory)
     return trained_model
