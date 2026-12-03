@@ -12,12 +12,10 @@ import (
 // the conditions that produced them.
 //
 // They are not the same news. A base column the forecast never carried means a
-// partial response, or a variable list that has drifted from what a retrain
-// put in serving.json — a bug, and one that does not fix itself. A column
-// present but holding no value at the hour it reads is Open-Meteo's routine
-// behaviour, already true of ukmo_uk_deterministic_2km__showers, and worth a
-// count at most. Both arrive in the vector as NaN, so only the assembler is in
-// a position to tell them apart.
+// partial response or variable-list drift. A timestamp not covered at a lag
+// or lead differs from an hour present with a NaN value (Open-Meteo's routine
+// behaviour, already true of ukmo_uk_deterministic_2km__showers). All arrive
+// in the vector as NaN, so only the assembler can tell them apart.
 //
 // Sparse columns are absent from this accounting entirely: the model was
 // fitted without them, so they are not a gap in what the forecast supplied.
@@ -26,10 +24,13 @@ type Missing struct {
 	// not carry, sorted, one entry however many lags of it the model uses.
 	Columns []string
 
-	// Lags are the lag offsets whose hour the forecast has no row for, sorted.
+	// Lags are the past offsets whose hour the forecast has no row for, sorted.
 	// Zero appears here only if the anchor's own row ran off the end of a
 	// column shorter than the frame.
 	Lags []int
+
+	// Leads are future offsets whose exact hour is not covered, sorted.
+	Leads []int
 
 	// Values counts the features whose column and hour are both present and
 	// hold NaN.
@@ -38,7 +39,7 @@ type Missing struct {
 
 // Any reports whether anything was missing at all.
 func (m Missing) Any() bool {
-	return len(m.Columns) > 0 || len(m.Lags) > 0 || m.Values > 0
+	return len(m.Columns) > 0 || len(m.Lags) > 0 || len(m.Leads) > 0 || m.Values > 0
 }
 
 // Missing accounts for what Vector could not fill at anchor.
@@ -50,7 +51,7 @@ func (m Missing) Any() bool {
 // serve rather than a sparse row, and there is no prediction to report on.
 func (s *Spec) Missing(f *forecast.Forecast, anchor time.Time) (Missing, error) {
 	anchor = anchor.UTC()
-	rows, err := s.rowsByLag(f, anchor)
+	rows, err := s.rowsByOffset(f, anchor)
 	if err != nil {
 		return Missing{}, err
 	}
@@ -58,13 +59,17 @@ func (s *Spec) Missing(f *forecast.Forecast, anchor time.Time) (Missing, error) 
 	var missing Missing
 	columns := make(map[string]struct{})
 	for _, name := range s.FeatureCols {
-		column, lag := s.splitLag(name)
+		column, offset := s.splitFeature(name)
 		switch _, why := s.lookup(f, rows, anchor, name); why {
 		case absentColumn:
 			columns[column] = struct{}{}
 		case uncoveredHour:
-			if !slices.Contains(missing.Lags, lag) {
-				missing.Lags = append(missing.Lags, lag)
+			if offset > 0 {
+				if !slices.Contains(missing.Leads, offset) {
+					missing.Leads = append(missing.Leads, offset)
+				}
+			} else if !slices.Contains(missing.Lags, -offset) {
+				missing.Lags = append(missing.Lags, -offset)
 			}
 		case noValue:
 			missing.Values++
@@ -73,6 +78,7 @@ func (s *Spec) Missing(f *forecast.Forecast, anchor time.Time) (Missing, error) 
 
 	missing.Columns = slices.Sorted(maps.Keys(columns))
 	slices.Sort(missing.Lags)
+	slices.Sort(missing.Leads)
 	return missing, nil
 }
 
@@ -89,7 +95,7 @@ func (s *Spec) AbsentColumns(f *forecast.Forecast) []string {
 		if name == hourOfDayFeature || name == monthFeature {
 			continue
 		}
-		column, _ := s.splitLag(name)
+		column, _ := s.splitFeature(name)
 		if slices.Contains(s.SparseColumns, column) {
 			continue
 		}

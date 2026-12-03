@@ -1,5 +1,8 @@
 """Pinned hourly-window contract; the production pipeline switch is a later PR."""
 
+import json
+from pathlib import Path
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
@@ -18,6 +21,24 @@ from will_it_rain_shared.predict import TrainedModel, predict_from_model
 
 def test_every_feature_schema_has_exactly_one_registered_builder():
     assert set(_BUILDERS) == set(FeatureSchema)
+
+
+def test_synthetic_vector_matches_go_fixture():
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "backend/testdata/full_window_synthetic.json"
+        ).read_text()
+    )
+    forecast = pd.DataFrame(
+        fixture["forecast"]["columns"],
+        index=pd.to_datetime(fixture["forecast"]["times_utc"], utc=True),
+    )
+    trimmed = forecast.drop(columns=fixture["sparse_columns"])
+    features = build_features(trimmed, fixture["lag_hours"], fixture["schema_version"])
+    assert list(features.columns) == fixture["feature_cols"]
+    actual = features.loc[pd.Timestamp(fixture["anchor_utc"])].to_numpy(dtype=float)
+    expected = np.array([np.nan if v is None else v for v in fixture["feature_vector"]])
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=0)
 
 
 def _forecast() -> pd.DataFrame:

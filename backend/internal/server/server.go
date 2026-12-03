@@ -193,10 +193,11 @@ func (s *Server) reportMissing(f *forecast.Forecast, anchor time.Time) {
 	// A column or an hour the forecast did not supply is a partial response or
 	// a spec the client has drifted from — a bug, and one no later fetch
 	// clears on its own.
-	if len(missing.Columns) > 0 || len(missing.Lags) > 0 {
+	if len(missing.Columns) > 0 || len(missing.Lags) > 0 || len(missing.Leads) > 0 {
 		s.log.Warn("the forecast does not supply every feature the model was fitted on",
 			"absent_columns", missing.Columns,
 			"uncovered_lags", missing.Lags,
+			"uncovered_leads", missing.Leads,
 			"model_version", s.model.VersionID,
 		)
 	}
