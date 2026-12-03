@@ -7,6 +7,7 @@ import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 from pipeline.components.prepare import PreparedData
+from will_it_rain_shared.features import build_features, validated_schema_version
 from will_it_rain_shared.predict import TrainedModel
 
 PERSISTENCE_WINDOW_HOURS = 4
@@ -15,16 +16,17 @@ PRECIP_BASELINE_THRESHOLD_MM = 0.1
 
 
 class _BundleFeatureMismatch(RuntimeError):
-    """Internal: signal from ``_score_bundle`` that its bundle's feature_cols
+    """Internal: signal from ``_score_model`` that its bundle's feature_cols
     don't match the test set. Translated at the ``evaluate`` boundary into a
     role-specific public subclass of ``FeatureSchemaMismatchError``. Not part
     of the public API — callers should never catch this directly.
     """
 
-    def __init__(self, missing: list[str], extra: list[str]) -> None:
+    def __init__(self, missing: list[str], extra: list[str], order_mismatch: bool = False) -> None:
         self.missing = missing
         self.extra = extra
-        super().__init__(f"missing={missing}, extra={extra}")
+        self.order_mismatch = order_mismatch
+        super().__init__(f"missing={missing}, extra={extra}, order_mismatch={order_mismatch}")
 
 
 class FeatureSchemaMismatchError(RuntimeError):
@@ -39,7 +41,7 @@ class FeatureSchemaMismatchError(RuntimeError):
     description = ""
     remediation = ""
 
-    def __init__(self, missing: list[str], extra: list[str]) -> None:
+    def __init__(self, missing: list[str], extra: list[str], order_mismatch: bool = False) -> None:
         self.missing = missing
         self.extra = extra
         super().__init__(
@@ -48,6 +50,7 @@ class FeatureSchemaMismatchError(RuntimeError):
                     self.description,
                     f"Missing (expected, not in test set): {missing}.",
                     f"Extra (in test set, not expected): {extra}.",
+                    f"Ordered columns differ: {order_mismatch}.",
                     self.remediation,
                 ]
             ).strip()
@@ -64,9 +67,7 @@ class ChallengerFeatureMismatchError(FeatureSchemaMismatchError):
 class ChampionFeatureMismatchError(FeatureSchemaMismatchError):
     description = "Champion bundle's features don't match the current test set."
     remediation = (
-        "Feature engineering has changed since the champion was registered. "
-        "Re-train and re-promote, or clear the @production alias to drop "
-        "the incumbent, before running again."
+        "Check the champion bundle metadata against its supported schema and raw forecast."
     )
 
 
@@ -107,24 +108,27 @@ def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> EvalMetrics:
     )
 
 
-def _score_model(test_df: pd.DataFrame, trained_model: TrainedModel) -> EvalMetrics:
-    """Score a trained model on the test frame.
-
-    Raises ``_BundleFeatureMismatch`` when the model's expected features
-    don't match the test set. The caller is responsible for translating that
-    into a role-specific public exception.
-    """
+def _score_model_columns(test_df: pd.DataFrame, trained_model: TrainedModel) -> None:
+    """Reject missing, extra and reordered features, before scoring."""
     expected = list(trained_model.feature_cols)
     missing = [c for c in expected if c not in test_df.columns]
     extra = [c for c in test_df.columns if c not in expected and c != "will_rain"]
-    # Raise on `extra` too, not just `missing`: extra columns wouldn't break
-    # scoring (they'd just be ignored), but they signal that the test set has
-    # features the model was never trained on — usually because feature
-    # engineering added new columns since the model was registered. Surface
-    # the drift rather than silently scoring on a stale feature set.
-    if missing or extra:
-        raise _BundleFeatureMismatch(missing=missing, extra=extra)
-    X = test_df[expected]
+    # Extra columns and reordered columns are schema mismatches even though
+    # selecting by name could allow scoring with them silently.
+    actual = [c for c in test_df.columns if c != "will_rain"]
+    if (
+        actual != expected
+        or len(set(expected)) != len(expected)
+        or "will_rain" in expected
+        or not test_df.columns.is_unique
+    ):
+        raise _BundleFeatureMismatch(missing, extra, order_mismatch=not missing and not extra)
+
+
+def _score_model(test_df: pd.DataFrame, trained_model: TrainedModel) -> EvalMetrics:
+    """Score on exactly the bundle's ordered features and shared labels."""
+    _score_model_columns(test_df, trained_model)
+    X = test_df[trained_model.feature_cols]
     y_true = test_df["will_rain"].astype(int).to_numpy()
     raw = trained_model.model.predict_proba(X)[:, 1]
     calibrated = trained_model.calibrator.transform(raw)
@@ -153,35 +157,73 @@ def _evaluate_precip_threshold(test_df: pd.DataFrame) -> EvalMetrics:
     return _metrics(y_true, y_pred)
 
 
+def _matrix_for_model(
+    forecast: pd.DataFrame, anchors: pd.Index, labels: pd.Series, model: TrainedModel
+) -> pd.DataFrame:
+    """Rebuild a schema's features from the original fetched forecast frame.
+
+    In particular v1's lags shift *raw rows*, not a v2 grid or a selection
+    restricted to test anchors. Use the saved sparse/lag settings for both.
+    """
+    validated_schema_version(model.schema_version)
+    trimmed = forecast.drop(columns=[c for c in model.sparse_columns if c in forecast.columns])
+    features = build_features(trimmed, model.lag_hours, model.schema_version)
+    if (
+        not features.index.is_unique
+        or not anchors.is_unique
+        or not anchors.isin(features.index).all()
+    ):
+        raise ValueError("Cannot reconstruct every test anchor uniquely from raw forecast.")
+    selected = features.loc[anchors].copy()
+    if not selected.index.equals(anchors) or not labels.index.equals(anchors):
+        raise ValueError("Model matrix anchors and labels differ from the shared test set.")
+    selected["will_rain"] = labels
+    return selected
+
+
 def evaluate(
     prepared: PreparedData,
     challenger: TrainedModel,
     champion: TrainedModel | None = None,
+    *,
+    forecast: pd.DataFrame,
 ) -> EvaluationResult:
     """Score challenger, baselines, and (if provided) champion on the same test set.
 
-    ``champion`` is the validated model from the current ``production``
-    Model Registry entry, or ``None`` on the very first run when no production
-    alias exists. The champion is scored on the same test rows as the challenger
-    for a fair head-to-head comparison.
+    ``champion`` is the validated @production bundle, or None only for a
+    missing alias. Both models see the same anchors and labels; each uses its
+    own versioned feature builder and saved feature metadata.
     """
     test = prepared.test
-
+    if test.empty or not test.index.is_unique or test["will_rain"].isna().any():
+        raise ValueError("Prepared test anchors and labels must be unique, complete and nonempty.")
+    validated_schema_version(prepared.schema_version)
+    validated_schema_version(challenger.schema_version)
+    if list(prepared.feature_cols) != [c for c in test.columns if c != "will_rain"]:
+        raise ValueError("Prepared feature_cols differ from the ordered test matrix.")
+    if challenger.schema_version != prepared.schema_version:
+        raise ChallengerFeatureMismatchError([], [], order_mismatch=True)
     try:
         challenger_metrics = _score_model(test, challenger)
+        reconstructed = _matrix_for_model(forecast, test.index, test["will_rain"], challenger)
+        _score_model_columns(reconstructed, challenger)
     except _BundleFeatureMismatch as exc:
-        raise ChallengerFeatureMismatchError(missing=exc.missing, extra=exc.extra) from exc
+        raise ChallengerFeatureMismatchError(exc.missing, exc.extra, exc.order_mismatch) from exc
+    try:
+        pd.testing.assert_frame_equal(reconstructed, test)
+    except AssertionError as exc:
+        raise ValueError(
+            "Challenger test matrix differs from the raw forecast reconstruction."
+        ) from exc
     persistence = _evaluate_persistence(test)
     precipitation_threshold = _evaluate_precip_threshold(test)
-    # Fail loudly on champion schema drift rather than silently skip: a
-    # regression caused by new features would otherwise promote with no
-    # comparison against the incumbent.
     champion_metrics: EvalMetrics | None = None
     if champion is not None:
         try:
-            champion_metrics = _score_model(test, champion)
+            champion_test = _matrix_for_model(forecast, test.index, test["will_rain"], champion)
+            champion_metrics = _score_model(champion_test, champion)
         except _BundleFeatureMismatch as exc:
-            raise ChampionFeatureMismatchError(missing=exc.missing, extra=exc.extra) from exc
+            raise ChampionFeatureMismatchError(exc.missing, exc.extra, exc.order_mismatch) from exc
 
     return EvaluationResult(
         challenger=challenger_metrics,

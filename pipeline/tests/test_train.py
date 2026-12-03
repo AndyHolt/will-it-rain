@@ -59,6 +59,7 @@ def _prepared_data() -> PreparedData:
         feature_cols=FEATURE_COLS,
         lag_hours=(1, 2, 3),
         sparse_columns=("ecmwf_ifs__showers",),
+        schema_version=1,
     )
 
 

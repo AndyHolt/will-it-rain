@@ -121,6 +121,7 @@ def evaluate_op(
     still visible via `metrics` and the serialised `evaluation` artifact.
     """
     import joblib
+    import pandas as pd
 
     from pipeline.components.evaluate import evaluate
     from will_it_rain_shared.champion import load_champion
@@ -134,7 +135,13 @@ def evaluate_op(
         project=project,
         location=location,
     )
-    result = evaluate(prepared_data, challenger, champion.trained_model if champion else None)
+    forecast_df = pd.read_parquet(forecast.path)
+    result = evaluate(
+        prepared_data,
+        challenger,
+        champion.trained_model if champion else None,
+        forecast=forecast_df,
+    )
     joblib.dump(result, evaluation.path)
 
     metrics.log_metric("challenger_f1", result.challenger.f1)

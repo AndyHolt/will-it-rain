@@ -19,6 +19,7 @@ class PreparedData:
     feature_cols: list[str]
     lag_hours: Sequence[int]
     sparse_columns: Sequence[str]
+    schema_version: int
 
 
 def parse_cutoff(cutoff: str | pd.Timestamp) -> pd.Timestamp:
@@ -138,4 +139,5 @@ def prepare(
         feature_cols=list(features.columns),
         lag_hours=lag_hours,
         sparse_columns=sparse_columns,
+        schema_version=FeatureSchema.UTC_HOURLY_FULL_WINDOW,
     )
