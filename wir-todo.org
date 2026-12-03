@@ -73,7 +73,7 @@ Fixed by moving project into my main Gcloud account
 currently backoff strategy is too short. Give longer waits to ensure rate
 limiting isn't encountered. Since pipeline runs offline, waiting a few tens of
 seconds, or even minutes, is perfectly reasonable.
-* TODO cleanup policy for images in Artifact Registry
+* DONE cleanup policy for images in Artifact Registry
 Currently Artifact Registry has no cleanup policy, meaning docker images are
 kept permanently. This will lead to growing costs over time.
 
@@ -87,7 +87,7 @@ backend drooped from ~180 MB/image to ~4MB/image. Pipeline images are
 First 0.5GB in Artifact Registry are free, so keeping one or two pipeline and
 backend-go images will keep inside free tier.
 
-* TODO cleanup policy for GCS
+* DONE cleanup policy for GCS
 Models stored in GCS, I don't think are currently ever cleaned up. While not an
 issue currently, this could eventually lead to unnecessary charges.
 * TODO training metrics display
@@ -111,3 +111,26 @@ Fix with ~logging.basicConfig(level=logging.INFO)~ at import, or
 
 Distinct from "ensure proper logging in pipeline components" above: that is
 pipeline code, this is the Cloud Function.
+* TODO less conservative approach to handing lags to improve forecast
+The forecast for future hours pose a challenging inconsistency between training
+time and inference time, resulting in unavoidable training-serving skew.
+
+The issue is that the historic forecasts are recorded and hourly granularity,
+with each hour giving the one-hour ahead forecast. While the current forecast,
+used at inference time, gives hourly predictions from the current time.
+
+So for example looking 3 hours ahead from the present time of 10am, to 1pm, the
+current forecast is the forecast at 1pm, given what is known at 10am. But when
+retrieving historical forecasts 1pm, we always get the 12pm forecast for 1pm.
+
+This means that historic forecasts for each hour of the 4 hour window of
+interest benefit from additional data that is not available at inference time.
+
+In the first iteration of model development, we took a highly conservative
+approach to this problem, and so don't use forecasts from *within* the 4 hour
+window when learning or predicting behaviour in the four hour window.
+
+But this also means we're not using all available information at inference time.
+
+I want to run an experiment to change the model to use data from the full
+forecast window for both training and prediction.

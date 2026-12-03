@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "lag_hours": [1, 2, 3],
+  "sparse_columns": ["ecmwf_ifs__showers"],
+  "feature_cols": [
+    "ukmo__temperature_2m", "ukmo__precipitation", "ukmo__rain",
+    "ukmo__temperature_2m__lag1h", "ukmo__precipitation__lag1h", "ukmo__rain__lag1h",
+    "ukmo__temperature_2m__lag2h", "ukmo__precipitation__lag2h", "ukmo__rain__lag2h",
+    "ukmo__temperature_2m__lag3h", "ukmo__precipitation__lag3h", "ukmo__rain__lag3h",
+    "ukmo__temperature_2m__lead1h", "ukmo__precipitation__lead1h", "ukmo__rain__lead1h",
+    "ukmo__temperature_2m__lead2h", "ukmo__precipitation__lead2h", "ukmo__rain__lead2h",
+    "ukmo__temperature_2m__lead3h", "ukmo__precipitation__lead3h", "ukmo__rain__lead3h",
+    "ukmo__precipitation__lead4h", "ukmo__rain__lead4h", "hour_of_day", "month"
+  ],
+  "forecast": {
+    "times_utc": [
+      "2026-01-01T07:00:00Z", "2026-01-01T08:00:00Z", "2026-01-01T09:00:00Z",
+      "2026-01-01T10:00:00Z", "2026-01-01T12:00:00Z", "2026-01-01T13:00:00Z",
+      "2026-01-01T14:00:00Z"
+    ],
+    "columns": {
+      "ukmo__temperature_2m": [7, 8, 9, 10, 12, 13, 14],
+      "ukmo__precipitation": [0, 0.1, 0.2, 0.3, 0.5, 0.6, 0.7],
+      "ukmo__rain": [null, 0, 0, 0, null, 0, 0],
+      "ecmwf_ifs__showers": [null, null, null, null, null, null, null]
+    }
+  },
+  "anchor_utc": "2026-01-01T10:00:00Z",
+  "feature_vector": [
+    10, 0.3, 0, 9, 0.2, 0, 8, 0.1, 0, 7, 0, null,
+    null, null, null, 12, 0.5, null, 13, 0.6, 0,
+    0.7, 0, 10, 1
+  ]
+}

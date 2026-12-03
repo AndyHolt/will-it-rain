@@ -177,6 +177,9 @@ func TestVectorRejectsAnAnchorTheForecastDoesNotCover(t *testing.T) {
 
 func TestParseSpecReadsTheAssemblyFieldsAndIgnoresTheRest(t *testing.T) {
 	spec := readSpec(t)
+	if spec.SchemaVersion != 1 {
+		t.Errorf("old serving.json without schema_version loaded as %d, want 1", spec.SchemaVersion)
+	}
 
 	if len(spec.FeatureCols) == 0 {
 		t.Fatal("ParseSpec read no feature_cols")

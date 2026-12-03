@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -46,6 +48,105 @@ func TestNewModelRejectsAnUnservableDecision(t *testing.T) {
 // TestNewModelRejectsUnreadableArtefacts pins that a Champion whose files are
 // not what they claim to be fails at startup, where the version that published
 // them is still to hand.
+func TestNewModelRejectsUnsupportedOrMismatchedFeatureSchema(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value any
+	}{
+		{"unknown", 3},
+		{"malformed", "2"},
+		{"v2 metadata on a v1 bundle", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			champion := goldenChampion(t)
+			champion.ServingJSON = servingJSONWith(t, "schema_version", tc.value)
+			if _, err := NewModel(champion, time.Now()); err == nil {
+				t.Fatalf("NewModel accepted schema_version=%v on the v1 fixture", tc.value)
+			}
+		})
+	}
+}
+
+// Smoke-test the complete v2 load/assembly/scoring path. The existing
+// 70-input booster supplies a real native scorer; the vectors' *semantics*
+// are pinned separately against Python by full_window_synthetic.json.
+func TestNewModelCanServeAFullWindowSpec(t *testing.T) {
+	base := []string{
+		"ukmo_uk_deterministic_2km__temperature_2m",
+		"ukmo_uk_deterministic_2km__precipitation",
+		"ukmo_uk_deterministic_2km__rain",
+		"ukmo_uk_deterministic_2km__showers",
+		"ukmo_uk_deterministic_2km__cloud_cover",
+		"ecmwf_ifs__precipitation",
+		"ecmwf_ifs__rain",
+		"ecmwf_ifs__temperature_2m",
+		"ecmwf_ifs__relative_humidity_2m",
+	}
+	cols := append([]string(nil), base...)
+	for _, lag := range []int{1, 2, 3} {
+		for _, col := range base {
+			cols = append(cols, fmt.Sprintf("%s__lag%dh", col, lag))
+		}
+	}
+	for lead := 1; lead <= 3; lead++ {
+		for _, col := range base {
+			cols = append(cols, fmt.Sprintf("%s__lead%dh", col, lead))
+		}
+	}
+	for _, col := range base {
+		if strings.HasSuffix(col, "__precipitation") || strings.HasSuffix(col, "__rain") || strings.HasSuffix(col, "__showers") {
+			cols = append(cols, col+"__lead4h")
+		}
+	}
+	cols = append(cols, "hour_of_day", "month")
+	if len(cols) != 70 {
+		t.Fatalf("synthetic v2 spec has %d inputs, want 70 for the native booster", len(cols))
+	}
+	var metadata map[string]any
+	if err := json.Unmarshal(servingJSONWith(t, "feature_cols", cols), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	metadata["schema_version"] = 2
+	champion := goldenChampion(t)
+	champion.ServingJSON, _ = json.Marshal(metadata)
+	model, err := NewModel(champion, time.Now())
+	if err != nil {
+		t.Fatalf("NewModel(v2): %v", err)
+	}
+	expected := readExpected(t)
+	got, err := model.Predict(expected.Forecast.build(t), parseTime(t, expected.NowUTC))
+	if err != nil {
+		t.Fatalf("Predict(v2): %v", err)
+	}
+	if got.AnchorUTC != parseTime(t, expected.AnchorUTC) || math.IsNaN(got.RawProb) {
+		t.Fatalf("v2 prediction at wrong anchor or with invalid probability: %+v", got)
+	}
+
+	// A response ending just before the T+4 end-stamped total still serves
+	// the T anchor, and logs the unavailable future hour as a lead gap.
+	frame := expected.Forecast.build(t)
+	end := got.AnchorUTC.Add(4 * time.Hour)
+	for i, stamp := range frame.Times {
+		if stamp.Equal(end) {
+			frame.Times = frame.Times[:i]
+			for name, values := range frame.Columns {
+				frame.Columns[name] = values[:i]
+			}
+			break
+		}
+	}
+	logger, logs := recordLogs(t)
+	server := New(model, stubFetcher{forecast: frame}, logger)
+	server.now = func() time.Time { return parseTime(t, expected.NowUTC) }
+	if response := get(t, server, "/api/predict"); response.Code != 200 {
+		t.Fatalf("v2 /api/predict status = %d, want 200", response.Code)
+	}
+	warnings := linesAbout(logs(), absentMessage)
+	if len(warnings) != 1 || len(warnings[0]["uncovered_leads"].([]any)) != 1 || warnings[0]["uncovered_leads"].([]any)[0] != float64(4) {
+		t.Fatalf("v2 missing-lead warning = %v, want lead 4", warnings)
+	}
+}
+
 func TestNewModelRejectsUnreadableArtefacts(t *testing.T) {
 	t.Run("serving.json", func(t *testing.T) {
 		champion := goldenChampion(t)

@@ -34,6 +34,10 @@ type Spec struct {
 	// SparseColumns were dropped before fitting because their presence varied
 	// over the training window, so the model never saw them.
 	SparseColumns []string `json:"sparse_columns"`
+
+	// SchemaVersion 1 uses anchor + lag features; 2 adds exact-hour leads.
+	// Old serving.json files omit it, so ParseSpec defaults to 1.
+	SchemaVersion int `json:"-"`
 }
 
 // ParseSpec reads the feature-assembly fields out of serving.json.
@@ -47,18 +51,102 @@ func ParseSpec(servingJSON []byte) (*Spec, error) {
 	if err := json.Unmarshal(servingJSON, &spec); err != nil {
 		return nil, fmt.Errorf("parsing serving.json: %w", err)
 	}
-	if len(spec.FeatureCols) == 0 {
-		return nil, errors.New("serving.json names no feature_cols")
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(servingJSON, &fields); err != nil {
+		return nil, fmt.Errorf("parsing serving.json: %w", err)
 	}
-	for _, lag := range spec.LagHours {
-		// A zero or negative lag would collide with the base column or read
-		// forwards; either means the artefact is not what it claims to be, and
-		// failing at load beats serving a quietly wrong vector.
-		if lag <= 0 {
-			return nil, fmt.Errorf("serving.json lag_hours contains %d, which is not a lag (must be positive)", lag)
+	spec.SchemaVersion = 1
+	if raw, ok := fields["schema_version"]; ok {
+		if string(raw) == "null" || json.Unmarshal(raw, &spec.SchemaVersion) != nil {
+			return nil, errors.New("serving.json has invalid schema_version")
 		}
 	}
+	if spec.SchemaVersion != 1 && spec.SchemaVersion != 2 {
+		return nil, fmt.Errorf("unsupported serving.json schema_version %d", spec.SchemaVersion)
+	}
+	if err := spec.validate(); err != nil {
+		return nil, err
+	}
 	return &spec, nil
+}
+
+// validate reconstructs the only ordered column list this schema can build.
+// A wrong suffix or permutation is a broken artefact, not a missing weather
+// value. The base columns are the unsuffixed prefix of the saved feature list.
+func (s *Spec) validate() error {
+	if len(s.FeatureCols) == 0 {
+		return errors.New("serving.json names no feature_cols")
+	}
+	seenLags := make(map[int]bool)
+	for _, lag := range s.LagHours {
+		if lag <= 0 || seenLags[lag] {
+			return fmt.Errorf("serving.json lag_hours contains %d, which is not a distinct positive lag", lag)
+		}
+		seenLags[lag] = true
+	}
+	seenSparse := make(map[string]bool)
+	for _, column := range s.SparseColumns {
+		model, variable, ok := strings.Cut(column, "__")
+		if !ok || model == "" || variable == "" || strings.Contains(variable, "__") || seenSparse[column] || (s.SchemaVersion == 2 && !supportedVariable(variable)) {
+			return fmt.Errorf("serving.json has invalid or duplicate sparse column %q", column)
+		}
+		seenSparse[column] = true
+	}
+
+	var base []string
+	seenBase := make(map[string]bool)
+	for _, name := range s.FeatureCols {
+		model, variable, ok := strings.Cut(name, "__")
+		if !ok || model == "" || variable == "" || strings.Contains(variable, "__") || seenSparse[name] || seenBase[name] {
+			break
+		}
+		if s.SchemaVersion == 2 && !supportedVariable(variable) {
+			break
+		}
+		base = append(base, name)
+		seenBase[name] = true
+	}
+	if len(base) == 0 {
+		return errors.New("serving.json feature_cols have no forecast base columns")
+	}
+	want := slices.Clone(base)
+	for _, lag := range s.LagHours {
+		for _, column := range base {
+			want = append(want, fmt.Sprintf("%s__lag%dh", column, lag))
+		}
+	}
+	if s.SchemaVersion == 2 {
+		for lead := 1; lead <= 3; lead++ {
+			for _, column := range base {
+				want = append(want, fmt.Sprintf("%s__lead%dh", column, lead))
+			}
+		}
+		for _, column := range base {
+			_, variable, _ := strings.Cut(column, "__")
+			if isTotal(variable) {
+				want = append(want, column+"__lead4h")
+			}
+		}
+	}
+	want = append(want, hourOfDayFeature, monthFeature)
+	if !slices.Equal(s.FeatureCols, want) {
+		return errors.New("serving.json feature_cols do not match the ordered schema features")
+	}
+	return nil
+}
+
+func isTotal(variable string) bool {
+	return variable == "precipitation" || variable == "rain" || variable == "showers"
+}
+
+func supportedVariable(variable string) bool {
+	switch variable {
+	case "temperature_2m", "relative_humidity_2m", "apparent_temperature",
+		"cloud_cover", "wind_speed_10m", "wind_direction_10m":
+		return true
+	default:
+		return isTotal(variable)
+	}
 }
 
 // Vector assembles the model's input row at anchor, in FeatureCols order.
@@ -68,7 +156,7 @@ func ParseSpec(servingJSON []byte) (*Spec, error) {
 // not carry is one the model was fitted to cope with.
 func (s *Spec) Vector(f *forecast.Forecast, anchor time.Time) ([]float64, error) {
 	anchor = anchor.UTC()
-	rows, err := s.rowsByLag(f, anchor)
+	rows, err := s.rowsByOffset(f, anchor)
 	if err != nil {
 		return nil, err
 	}
@@ -80,16 +168,11 @@ func (s *Spec) Vector(f *forecast.Forecast, anchor time.Time) ([]float64, error)
 	return vector, nil
 }
 
-// rowsByLag locates the row each lag reads from: the anchor's own row at 0,
-// and the row lag hours before it otherwise. A lag reaching past the start of
-// the forecast is left out of the map, and every feature at that lag is NaN.
-//
-// Lags resolve by *timestamp*, where build_features shifts by row. The two
-// agree on any contiguous hourly frame, which is what the training frames and
-// a live response both are. They part on a frame with a gap in it, where a row
-// shift pulls the value from the far side and labels it "an hour ago". The
-// timestamp is what the feature means, so that is what is looked up.
-func (s *Spec) rowsByLag(f *forecast.Forecast, anchor time.Time) (map[int]int, error) {
+// rowsByOffset finds the anchor (0), past lags (negative offsets) and, for
+// v2, future leads (positive offsets) at exact timestamps. A missing hour
+// stays absent, never borrowing a value from an adjacent row. The existing
+// v1 Go lag lookup was already timestamp-based and is retained unchanged.
+func (s *Spec) rowsByOffset(f *forecast.Forecast, anchor time.Time) (map[int]int, error) {
 	row, ok := rowAt(f, anchor)
 	if !ok {
 		return nil, fmt.Errorf(
@@ -98,11 +181,18 @@ func (s *Spec) rowsByLag(f *forecast.Forecast, anchor time.Time) (map[int]int, e
 		)
 	}
 
-	rows := make(map[int]int, len(s.LagHours)+1)
+	rows := make(map[int]int, len(s.LagHours)+5)
 	rows[0] = row
 	for _, lag := range s.LagHours {
 		if row, ok := rowAt(f, anchor.Add(-time.Duration(lag)*time.Hour)); ok {
-			rows[lag] = row
+			rows[-lag] = row
+		}
+	}
+	if s.SchemaVersion == 2 {
+		for lead := 1; lead <= 4; lead++ {
+			if row, ok := rowAt(f, anchor.Add(time.Duration(lead)*time.Hour)); ok {
+				rows[lead] = row
+			}
 		}
 	}
 	return rows, nil
@@ -144,7 +234,7 @@ func (s *Spec) lookup(f *forecast.Forecast, rows map[int]int, anchor time.Time, 
 		return float64(anchor.Month()), filled
 	}
 
-	column, lag := s.splitLag(name)
+	column, offset := s.splitFeature(name)
 	// Dropped before the model ever saw them, so they are missing by
 	// definition — the column arriving in the forecast anyway does not make it
 	// a feature. build_features is handed the trimmed frame for the same
@@ -156,7 +246,7 @@ func (s *Spec) lookup(f *forecast.Forecast, rows map[int]int, anchor time.Time, 
 	if !ok {
 		return math.NaN(), absentColumn
 	}
-	row, ok := rows[lag]
+	row, ok := rows[offset]
 	// The bounds check restates Forecast's every-column-is-len(Times) rule
 	// rather than trusting it: a feature that reads NaN is recoverable, and a
 	// panic during startup is not.
@@ -169,17 +259,20 @@ func (s *Spec) lookup(f *forecast.Forecast, rows map[int]int, anchor time.Time, 
 	return math.NaN(), noValue
 }
 
-// splitLag separates a lagged feature name into the column it lags and its lag
-// in hours. A name carrying no declared lag suffix is a base column, at lag 0.
-//
-// Only the lags serving.json declares are recognised. A "__lag5h" suffix where
-// lag_hours is [1,2,3] is not a lag this model was trained with, so it falls
-// through as a column name in its own right — absent from the forecast, and so
-// NaN, which is what asking a frame built without it would also have produced.
-func (s *Spec) splitLag(name string) (string, int) {
+// splitFeature resolves names validated by ParseSpec. A negative offset is a
+// lag, a positive offset a lead; zero reads the anchor. Manually constructed
+// v1 specs keep the old unknown-suffix fallback to an absent base column.
+func (s *Spec) splitFeature(name string) (string, int) {
 	for _, lag := range s.LagHours {
 		if column, ok := strings.CutSuffix(name, fmt.Sprintf("__lag%dh", lag)); ok {
-			return column, lag
+			return column, -lag
+		}
+	}
+	if s.SchemaVersion == 2 {
+		for lead := 1; lead <= 4; lead++ {
+			if column, ok := strings.CutSuffix(name, fmt.Sprintf("__lead%dh", lead)); ok {
+				return column, lead
+			}
 		}
 	}
 	return name, 0
