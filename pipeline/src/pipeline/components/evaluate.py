@@ -4,7 +4,16 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+    roc_curve,
+)
 
 from pipeline.components.prepare import PreparedData
 from will_it_rain_shared.features import (
@@ -76,12 +85,25 @@ class ChampionFeatureMismatchError(FeatureSchemaMismatchError):
 
 
 @dataclass(frozen=True)
+class RocPoints:
+    fpr: list[float]
+    tpr: list[float]
+    thresholds: list[float]
+
+
+@dataclass(frozen=True)
 class EvalMetrics:
     f1: float
     precision: float
     recall: float
     predicted_positive_rate: float
     actual_positive_rate: float
+    n_rows: int
+    matrix: list[list[int]]
+    roc: RocPoints | None = None
+    roc_auc: float | None = None
+    average_precision: float | None = None
+    brier_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -100,15 +122,36 @@ class EvaluationResult:
     n_test_rows: int
 
 
-def _metrics(y_true: np.ndarray, y_pred: np.ndarray) -> EvalMetrics:
+def _metrics(
+    y_true: np.ndarray, y_pred: np.ndarray, probabilities: np.ndarray | None = None
+) -> EvalMetrics:
     y_true_arr = np.asarray(y_true).astype(bool)
     y_pred_arr = np.asarray(y_pred).astype(bool)
+    roc = None
+    roc_auc = None
+    average_precision = None
+    brier = None
+    if probabilities is not None:
+        brier = float(brier_score_loss(y_true_arr, probabilities))
+        if np.unique(y_true_arr).size == 2:
+            fpr, tpr, thresholds = roc_curve(y_true_arr, probabilities)
+            # sklearn starts with an infinite threshold for (0, 0); KFP's
+            # confidence thresholds must be finite probabilities.
+            roc = RocPoints(fpr[1:].tolist(), tpr[1:].tolist(), thresholds[1:].tolist())
+            roc_auc = float(roc_auc_score(y_true_arr, probabilities))
+            average_precision = float(average_precision_score(y_true_arr, probabilities))
     return EvalMetrics(
         f1=float(f1_score(y_true_arr, y_pred_arr, zero_division=0.0)),
         precision=float(precision_score(y_true_arr, y_pred_arr, zero_division=0.0)),
         recall=float(recall_score(y_true_arr, y_pred_arr, zero_division=0.0)),
         predicted_positive_rate=float(y_pred_arr.mean()) if len(y_pred_arr) else 0.0,
         actual_positive_rate=float(y_true_arr.mean()) if len(y_true_arr) else 0.0,
+        n_rows=len(y_true_arr),
+        matrix=confusion_matrix(y_true_arr, y_pred_arr, labels=[False, True]).tolist(),
+        roc=roc,
+        roc_auc=roc_auc,
+        average_precision=average_precision,
+        brier_score=brier,
     )
 
 
@@ -137,7 +180,7 @@ def _score_model(test_df: pd.DataFrame, trained_model: TrainedModel) -> EvalMetr
     raw = trained_model.model.predict_proba(X)[:, 1]
     calibrated = trained_model.calibrator.transform(raw)
     y_pred = calibrated >= trained_model.threshold
-    return _metrics(y_true, y_pred)
+    return _metrics(y_true, y_pred, calibrated)
 
 
 def _evaluate_persistence(test_df: pd.DataFrame) -> EvalMetrics:

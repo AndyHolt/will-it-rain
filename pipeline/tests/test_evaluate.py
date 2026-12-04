@@ -96,6 +96,14 @@ def test_v1_vs_v2_same_anchors_labels_and_original_row_shift(tmp_path):
     assert result.champion.f1 == 0.0
     assert result.challenger.f1 > result.champion.f1 + 0.01
     assert result.challenger.f1 >= result.baselines.persistence.f1
+    assert result.challenger.n_rows == result.champion.n_rows == result.n_test_rows
+    assert result.challenger.roc is not None
+    assert result.champion.roc is not None
+    assert result.challenger.roc_auc is not None
+    assert result.challenger.brier_score is not None
+    assert result.baselines.persistence.n_rows == result.n_test_rows - 4
+    assert result.baselines.persistence.roc is None
+    assert result.baselines.precipitation_threshold.roc is None
 
 
 def test_mixed_parquet_and_observation_datetime_units_keep_shared_anchors(tmp_path):
