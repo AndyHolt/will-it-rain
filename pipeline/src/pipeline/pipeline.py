@@ -38,7 +38,7 @@ def will_it_rain_pipeline(
 ) -> None:
     # The cutoff is resolved once per run and reused on task retry; disable
     # caching so a later pipeline run cannot reuse an earlier day's cutoff.
-    cutoff = resolve_cutoff_op().set_caching_options(False)
+    cutoff = resolve_cutoff_op().set_display_name("Set UTC cutoff").set_caching_options(False)
     # Caching off on the fetch tasks: observations can arrive late even for
     # the same cutoff, so a repeat run must fetch again.
     # Downstream tasks keep caching on — they'll cache-miss naturally when
@@ -55,22 +55,27 @@ def will_it_rain_pipeline(
             start_date=training_window_start_date,
             cutoff=cutoff.output,
         )
+        .set_display_name("Fetch Open-Meteo forecasts")
         .set_caching_options(False)
         .set_retry(num_retries=1, backoff_duration="120s")
     )
-    fetch_observations = fetch_observations_op(
-        site_code=site_code,
-        start_date=training_window_start_date,
-        cutoff=cutoff.output,
-    ).set_caching_options(False)
+    fetch_observations = (
+        fetch_observations_op(
+            site_code=site_code,
+            start_date=training_window_start_date,
+            cutoff=cutoff.output,
+        )
+        .set_display_name("Fetch COSMOS observations")
+        .set_caching_options(False)
+    )
     prepare = prepare_op(
         forecast=fetch_forecast.outputs["forecast"],
         observations=fetch_observations.outputs["observations"],
         cutoff=cutoff.output,
-    )
+    ).set_display_name("Build labeled training data")
     train = train_op(
         prepared=prepare.outputs["prepared"],
-    )
+    ).set_display_name("Train rainfall classifier")
     evaluate = evaluate_op(
         prepared=prepare.outputs["prepared"],
         forecast=fetch_forecast.outputs["forecast"],
@@ -78,7 +83,7 @@ def will_it_rain_pipeline(
         project=project,
         location=location,
         model_display_name=model_display_name,
-    )
+    ).set_display_name("Evaluate models and baselines")
 
     # Gate: evaluate_op returns True iff the challenger should ship. Policy
     # (which baseline must be beaten) is owned by the component, not the DAG.
@@ -96,13 +101,13 @@ def will_it_rain_pipeline(
             location=location,
             artefacts_bucket=artefacts_bucket,
             model_display_name=model_display_name,
-        )
+        ).set_display_name("Register model version")
         promote = promote_op(
             registered_model_resource_name=register.output,
             evaluation=evaluate.outputs["evaluation"],
             project=project,
             location=location,
-        )
+        ).set_display_name("Promote production model")
 
         # Same `== True` dance as the evaluate gate above: promote.output is
         # a PipelineParameterChannel, not a bool. The publish step only runs
@@ -115,4 +120,4 @@ def will_it_rain_pipeline(
                 project=project,
                 location=location,
                 model_display_name=model_display_name,
-            )
+            ).set_display_name("Publish model promotion")
