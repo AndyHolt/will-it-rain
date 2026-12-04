@@ -7,7 +7,7 @@ in the unwrapped functions in this same package.
 """
 
 from kfp import dsl
-from kfp.dsl import Artifact, Dataset, Input, Metrics, Model, Output
+from kfp.dsl import Artifact, ClassificationMetrics, Dataset, Input, Metrics, Model, Output
 
 from will_it_rain_shared.gcp import IMAGE_REPO
 
@@ -113,17 +113,22 @@ def evaluate_op(
     model_display_name: str,
     evaluation: Output[Artifact],
     metrics: Output[Metrics],
+    challenger_chart: Output[ClassificationMetrics],
+    persistence_chart: Output[ClassificationMetrics],
+    precipitation_chart: Output[ClassificationMetrics],
+    champion_chart: Output[ClassificationMetrics],
 ) -> bool:
     """Returns True iff the challenger should be registered.
 
-    Gating policy lives here (not in the DAG) so that the per-baseline F1
-    values don't need to be plumbed as separate component outputs — they're
-    still visible via `metrics` and the serialised `evaluation` artifact.
+    Gating policy lives here (not in the DAG). Scalar scores and classification
+    charts are task outputs; the serialised evaluation also supplies the
+    F1-based registration and promotion decisions.
     """
     import joblib
     import pandas as pd
 
     from pipeline.components.evaluate import evaluate
+    from pipeline.components.report_metrics import report_classification
     from will_it_rain_shared.champion import load_champion
     from will_it_rain_shared.predict import TrainedModel
 
@@ -144,11 +149,19 @@ def evaluate_op(
     )
     joblib.dump(result, evaluation.path)
 
-    metrics.log_metric("challenger_f1", result.challenger.f1)
-    metrics.log_metric("baseline_persistence_f1", result.baselines.persistence.f1)
-    metrics.log_metric("baseline_precipitation_f1", result.baselines.precipitation_threshold.f1)
+    report_classification("challenger", result.challenger, metrics, challenger_chart)
+    report_classification(
+        "baseline_persistence", result.baselines.persistence, metrics, persistence_chart
+    )
+    report_classification(
+        "baseline_precipitation",
+        result.baselines.precipitation_threshold,
+        metrics,
+        precipitation_chart,
+    )
+    # On the first run there is no champion to plot; this output stays empty.
     if result.champion is not None:
-        metrics.log_metric("champion_f1", result.champion.f1)
+        report_classification("champion", result.champion, metrics, champion_chart)
 
     # Persistence is the cheapest non-trivial baseline — a model that can't
     # outperform "assume the next 4h is like the last 4h" isn't worth shipping.
