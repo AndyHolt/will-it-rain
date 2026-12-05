@@ -19,10 +19,7 @@ def test_probabilistic_model_chart_and_scalars():
 
     assert result.matrix == [[1, 1], [1, 1]]
     assert scalars.metadata["challenger_f1"] == pytest.approx(0.5)
-    assert scalars.metadata["challenger_roc_auc"] == pytest.approx(0.75)
-    assert scalars.metadata["challenger_average_precision"] > 0
-    assert scalars.metadata["challenger_brier_score"] > 0
-    assert scalars.metadata["challenger_n_rows"] == 4
+    assert scalars.metadata == {"challenger_f1": pytest.approx(0.5)}
     assert chart.metadata["confusionMatrix"]["rows"] == [{"row": row} for row in result.matrix]
     readings = chart.metadata["confidenceMetrics"]
     assert readings
@@ -38,8 +35,7 @@ def test_hard_prediction_baseline_has_matrix_but_no_roc():
 
     assert chart.metadata["confusionMatrix"]["rows"] == [{"row": [1, 0]}, {"row": [1, 1]}]
     assert "confidenceMetrics" not in chart.metadata
-    assert "baseline_persistence_roc_auc" not in scalars.metadata
-    assert scalars.metadata["baseline_persistence_n_rows"] == 3
+    assert scalars.metadata == {"baseline_persistence_f1": pytest.approx(result.f1)}
 
 
 def test_single_class_test_set_has_no_undefined_curve_or_auc():
@@ -51,6 +47,4 @@ def test_single_class_test_set_has_no_undefined_curve_or_auc():
 
     assert chart.metadata["confusionMatrix"]["rows"] == [{"row": [1, 1]}, {"row": [0, 0]}]
     assert "confidenceMetrics" not in chart.metadata
-    assert "champion_roc_auc" not in scalars.metadata
-    assert "champion_average_precision" not in scalars.metadata
-    assert "champion_brier_score" in scalars.metadata
+    assert scalars.metadata == {"champion_f1": pytest.approx(result.f1)}

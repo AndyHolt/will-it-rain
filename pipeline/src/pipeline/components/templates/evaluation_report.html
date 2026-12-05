@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model evaluation</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; color: #212529; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+table { border-collapse: collapse; margin: 1rem 0 2rem; }
+th, td { border: 1px solid #bcc8d2; padding: .4rem .7rem; text-align: right; white-space: nowrap; }
+th:first-child { text-align: left; } thead { background: #e9f0f5; }
+.table-wrap { overflow-x: auto; } .matrices { display: flex; flex-wrap: wrap; gap: 0 2rem; }
+svg { max-width: 100%; height: auto; }
+</style></head><body>
+<h1>Model evaluation</h1>
+<p>Test window: {{ test_start }} to {{ test_end }}
+({{ n_test_rows }} test anchors). All scores use this window; persistence excludes
+initial anchors with no in-test history.</p>
+<h2>F1 at a glance</h2>
+{% if champion_missing %}<p>No champion was available for this run.</p>{% endif %}
+<div class="table-wrap"><table><thead><tr><th scope="col">Model</th><th scope="col">F1</th></tr></thead>
+<tbody>{% for row in rows %}
+<tr><th scope="row">{{ row.name }}</th><td>{{ row.f1 }}</td></tr>{% endfor %}
+</tbody></table></div>
+{{ f1_chart | safe }}
+<h2>All metrics</h2>
+<p>N/A means a metric is undefined or not applicable. ROC AUC and average precision
+require both classes and probability scores; Brier score requires probabilities.</p>
+<div class="table-wrap"><table><thead><tr><th scope="col">Model</th>{% for label, field in fields %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in rows %}
+<tr><th scope="row">{{ row.name }}</th>{% for metric in row.metrics %}<td>{{ metric }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<h2>Confusion matrices — count (% of actual class)</h2>
+<p>Rows are actual outcomes; columns are predicted outcomes. N/A means no
+observations of that actual class.</p>
+<div class="matrices">{% for row in rows %}
+<section><h3>{{ row.name }}</h3>
+<table><thead><tr><th scope="col">Actual / predicted</th><th scope="col">Dry</th><th scope="col">Rain</th></tr></thead>
+<tbody>{% for label, counts in row.matrix %}
+<tr><th scope="row">Actual {{ label }}</th>{% for count in counts %}<td>{{ count }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></section>{% endfor %}
+</div>
+<h2>ROC curves</h2>
+<p>Available for probabilistic models only. The dashed diagonal represents random ranking.</p>
+{{ roc_chart | safe }}
+</body></html>

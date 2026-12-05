@@ -8,9 +8,11 @@ dependencies = [
     "google-cloud-aiplatform>=1.60.0",
     "google-cloud-pubsub>=2.25.0",
     "google-cloud-storage>=2.18.0",
+    "jinja2>=3.1.0",
     "joblib>=1.5.0",
     "kfp>=2.10.0",
     "lightgbm>=4.6.0",
+    "matplotlib>=3.10.0",
     "niquests>=3.16.0",
     "numpy>=2.4.0",
     "openmeteo-requests>=1.7.0",
@@ -19,6 +21,7 @@ dependencies = [
     "pyarrow>=22.0.0",
     "pydantic-settings>=2.14.0",
     "scikit-learn>=1.8.0",
+    "seaborn>=0.13.2",
     "will-it-rain-shared",
 ]
 
