@@ -84,7 +84,8 @@ For a release, with separate deployment approval:
    `make trigger-pipeline-from-local`, or wait until the scheduled spec and
    image have both been updated and verified. No image push alone rolls the
    Cloud Run backend.
-3. Inspect the run's F1 metrics, shared test anchor count, schema metadata,
+3. Inspect the run's F1 metrics and evaluation HTML artifact (metric comparison,
+   confusion matrices and ROC curves), shared test anchor count, schema metadata,
    baseline/epsilon gate, alias decision and refresher event. Confirm the
    latest **ready** Cloud Run revision and `/api/health` model version agree
    with the alias; check `/api/predict` and missing-lead/absent-column logs.
@@ -178,8 +179,9 @@ pipeline publisher or a genuine alias change.
 
 ## Storage retention
 
-`infra/main/buckets.tf` deletes live `pipeline-runs/` objects after 90 days
-and archived generations under `pipeline-runs/`, `pipelines/` and `functions/`
+`infra/main/buckets.tf` deletes live `pipeline-runs/` objects (including the
+HTML evaluation report) after 90 days and archived generations under
+`pipeline-runs/`, `pipelines/` and `functions/`
 after 30 days noncurrent. Bucket versioning means that deleting a live run
 output initially archives it; the noncurrent rule reclaims that copy later.
 No lifecycle rule matches `models/`: registered bundles remain available for

@@ -7,7 +7,7 @@ in the unwrapped functions in this same package.
 """
 
 from kfp import dsl
-from kfp.dsl import Artifact, ClassificationMetrics, Dataset, Input, Metrics, Model, Output
+from kfp.dsl import Artifact, ClassificationMetrics, Dataset, HTML, Input, Metrics, Model, Output
 
 from will_it_rain_shared.gcp import IMAGE_REPO
 
@@ -113,6 +113,7 @@ def evaluate_op(
     model_display_name: str,
     evaluation: Output[Artifact],
     metrics: Output[Metrics],
+    report: Output[HTML],
     challenger_chart: Output[ClassificationMetrics],
     persistence_chart: Output[ClassificationMetrics],
     precipitation_chart: Output[ClassificationMetrics],
@@ -120,14 +121,17 @@ def evaluate_op(
 ) -> bool:
     """Returns True iff the challenger should be registered.
 
-    Gating policy lives here (not in the DAG). Scalar scores and classification
-    charts are task outputs; the serialised evaluation also supplies the
-    F1-based registration and promotion decisions.
+    Gating policy lives here (not in the DAG). F1 scores, classification
+    charts and the HTML report are task outputs; the serialised evaluation
+    also supplies the F1-based registration and promotion decisions.
     """
+    from pathlib import Path
+
     import joblib
     import pandas as pd
 
     from pipeline.components.evaluate import evaluate
+    from pipeline.components.evaluation_report import render_evaluation_report
     from pipeline.components.report_metrics import report_classification
     from will_it_rain_shared.champion import load_champion
     from will_it_rain_shared.predict import TrainedModel
@@ -148,6 +152,7 @@ def evaluate_op(
         forecast=forecast_df,
     )
     joblib.dump(result, evaluation.path)
+    Path(report.path).write_text(render_evaluation_report(result), encoding="utf-8")
 
     report_classification("challenger", result.challenger, metrics, challenger_chart)
     report_classification(
