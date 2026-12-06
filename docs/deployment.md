@@ -189,11 +189,15 @@ uses the same persistence-F1 gate as the DAG. The `challenger`, nullable
 fields hold scalar metrics, per-model row counts and 2×2 confusion matrices
 (actual dry/rain rows, predicted dry/rain columns). Undefined probability
 metrics are JSON `null`, and persistence can score fewer rows than the full
-test window. These artifacts contain no row-level forecast or location data;
-they do not change the serving bundle or the HTML report.
+test window. When registration runs, the promote task writes a versioned
+`promotion_summary` JSON artifact with the registered model reference, the
+actual alias-move boolean, challenger/champion F1, promotion epsilon and alias.
+A baseline-gated run has no promotion summary. `promoted` means the alias moved,
+not that the backend is ready. These artifacts contain no row-level forecast
+or location data; they do not change the serving bundle or the HTML report.
 
-`infra/main/buckets.tf` deletes live `pipeline-runs/` objects (including both
-JSON summaries and the HTML evaluation report) after 90 days and archived
+`infra/main/buckets.tf` deletes live `pipeline-runs/` objects (including all
+three JSON summaries and the HTML evaluation report) after 90 days and archived
 generations under `pipeline-runs/`, `pipelines/` and `functions/` after 30 days
 noncurrent. Bucket versioning means that deleting a live run
 output initially archives it; the noncurrent rule reclaims that copy later.

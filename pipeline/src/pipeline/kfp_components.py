@@ -215,16 +215,38 @@ def promote_op(
     evaluation: Input[Artifact],
     project: str,
     location: str,
+    promotion_summary: Output[Artifact],
 ) -> bool:
     import joblib
     from google.cloud import aiplatform
 
-    from pipeline.components.promote import promote
+    from pipeline.components.promote import (
+        DEFAULT_PRODUCTION_ALIAS,
+        DEFAULT_PROMOTION_EPSILON,
+        promote,
+    )
+    from pipeline.components.promotion_summary import save_promotion_summary
 
     aiplatform.init(project=project, location=location)
     new_version = aiplatform.Model(model_name=registered_model_resource_name)
     evaluation_obj = joblib.load(evaluation.path)
-    return promote(new_version, evaluation_obj, project=project, location=location)
+    promoted = promote(
+        new_version,
+        evaluation_obj,
+        project=project,
+        location=location,
+        promotion_epsilon=DEFAULT_PROMOTION_EPSILON,
+        production_alias=DEFAULT_PRODUCTION_ALIAS,
+    )
+    save_promotion_summary(
+        registered_model_resource_name,
+        evaluation_obj,
+        promoted,
+        promotion_summary.path,
+        promotion_epsilon=DEFAULT_PROMOTION_EPSILON,
+        production_alias=DEFAULT_PRODUCTION_ALIAS,
+    )
+    return promoted
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
