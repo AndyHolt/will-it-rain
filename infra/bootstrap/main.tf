@@ -86,6 +86,7 @@ locals {
     "roles/firebase.admin",                  # Firebase project enrolment + Hosting deploy
     "roles/iam.serviceAccountAdmin",         # create pipeline/backend/scheduler/refresher SAs
     "roles/iam.serviceAccountUser",          # act-as backend SA when deploying Cloud Run revisions
+    "roles/logging.configWriter",            # terminal PipelineJob log sink in main
     "roles/monitoring.admin",                # pipeline-finished alert policy
     "roles/pubsub.admin",                    # model-promoted topic + IAM bindings on it
     "roles/resourcemanager.projectIamAdmin", # project IAM bindings for the SAs above

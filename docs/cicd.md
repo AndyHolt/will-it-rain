@@ -23,9 +23,8 @@ Each job is gated on the path filter for its component:
    `pipeline_reporter/` to fixed GCS paths when their inputs change.
 4. `terraform-apply` — runs when pipeline, infra, model_refresher **or**
    pipeline_reporter changed. Waits on the uploads because `scheduler.tf`
-   reads the GCS YAML and the refresher function reads its zip generation at
-   plan time. The reporter zip is staged, but its Terraform function is not
-   yet declared; a follow-up will read its generation to roll the function.
+   reads the GCS YAML and both functions read their zip generations at plan
+   time; a reporter source-only change rolls the function.
    Backend and frontend code changes don't alter TF state, so they don't
    trigger apply.
 5. `backend-deploy` — `gcloud run services update` against the
@@ -90,6 +89,12 @@ provider path embeds the project *number*, which `config.env` doesn't carry.
 Set on the repo: `WEATHER_LATITUDE`, `WEATHER_LONGITUDE`, `COSMOS_UK_SITE_CODE`,
 `NOTIFICATION_EMAIL`. Passed to TF as `TF_VAR_*` env vars; mirrors the gitignored
 `infra/main/terraform.tfvars` used locally.
+
+Set the GitHub Actions variable `REPORT_SENDER` to a verified Resend sender
+address before deploying the reporter. Optionally set
+`REPORT_RESEND_SECRET_VERSION` to an enabled numeric Secret Manager version
+(default `1`) during key rotation; neither variable contains API key material.
+The first version must already exist before the reporter function is applied.
 
 The project and region are deliberately *not* secrets — they aren't sensitive,
 and they need to be reviewable in a diff. They live in `config.env`.
