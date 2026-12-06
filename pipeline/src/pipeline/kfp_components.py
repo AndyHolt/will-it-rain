@@ -90,10 +90,16 @@ def train_op(
     prepared: Input[Artifact],
     bundle: Output[Model],
     serving: Output[Artifact],
+    training_report: Output[Artifact],
 ) -> None:
     import joblib
 
-    from pipeline.components.train import save_bundle, save_serving_artefacts, train
+    from pipeline.components.train import (
+        save_bundle,
+        save_serving_artefacts,
+        save_training_summary,
+        train,
+    )
 
     prepared_data = joblib.load(prepared.path)
     trained = train(prepared_data)
@@ -101,6 +107,7 @@ def train_op(
     # `serving.path` is a directory here, not a file — save_serving_artefacts
     # writes model.txt and serving.json into it.
     save_serving_artefacts(trained, serving.path)
+    save_training_summary(prepared_data, trained, training_report.path)
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
@@ -114,6 +121,7 @@ def evaluate_op(
     evaluation: Output[Artifact],
     metrics: Output[Metrics],
     report: Output[HTML],
+    evaluation_summary: Output[Artifact],
     challenger_chart: Output[ClassificationMetrics],
     persistence_chart: Output[ClassificationMetrics],
     precipitation_chart: Output[ClassificationMetrics],
@@ -130,8 +138,9 @@ def evaluate_op(
     import joblib
     import pandas as pd
 
-    from pipeline.components.evaluate import evaluate
+    from pipeline.components.evaluate import eligible_for_registration, evaluate
     from pipeline.components.evaluation_report import render_evaluation_report
+    from pipeline.components.evaluation_summary import save_evaluation_summary
     from pipeline.components.report_metrics import report_classification
     from will_it_rain_shared.champion import load_champion
     from will_it_rain_shared.predict import TrainedModel
@@ -153,6 +162,7 @@ def evaluate_op(
     )
     joblib.dump(result, evaluation.path)
     Path(report.path).write_text(render_evaluation_report(result), encoding="utf-8")
+    save_evaluation_summary(result, evaluation_summary.path)
 
     report_classification("challenger", result.challenger, metrics, challenger_chart)
     report_classification(
@@ -168,9 +178,8 @@ def evaluate_op(
     if result.champion is not None:
         report_classification("champion", result.champion, metrics, champion_chart)
 
-    # Persistence is the cheapest non-trivial baseline — a model that can't
-    # outperform "assume the next 4h is like the last 4h" isn't worth shipping.
-    return result.challenger.f1 >= result.baselines.persistence.f1
+    # The JSON and DAG gate must use the same registration policy.
+    return eligible_for_registration(result)
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
@@ -206,16 +215,38 @@ def promote_op(
     evaluation: Input[Artifact],
     project: str,
     location: str,
+    promotion_summary: Output[Artifact],
 ) -> bool:
     import joblib
     from google.cloud import aiplatform
 
-    from pipeline.components.promote import promote
+    from pipeline.components.promote import (
+        DEFAULT_PRODUCTION_ALIAS,
+        DEFAULT_PROMOTION_EPSILON,
+        promote,
+    )
+    from pipeline.components.promotion_summary import save_promotion_summary
 
     aiplatform.init(project=project, location=location)
     new_version = aiplatform.Model(model_name=registered_model_resource_name)
     evaluation_obj = joblib.load(evaluation.path)
-    return promote(new_version, evaluation_obj, project=project, location=location)
+    promoted = promote(
+        new_version,
+        evaluation_obj,
+        project=project,
+        location=location,
+        promotion_epsilon=DEFAULT_PROMOTION_EPSILON,
+        production_alias=DEFAULT_PRODUCTION_ALIAS,
+    )
+    save_promotion_summary(
+        registered_model_resource_name,
+        evaluation_obj,
+        promoted,
+        promotion_summary.path,
+        promotion_epsilon=DEFAULT_PROMOTION_EPSILON,
+        production_alias=DEFAULT_PRODUCTION_ALIAS,
+    )
+    return promoted
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)

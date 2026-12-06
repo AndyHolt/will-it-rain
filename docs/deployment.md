@@ -179,10 +179,27 @@ pipeline publisher or a genuine alias change.
 
 ## Storage retention
 
-`infra/main/buckets.tf` deletes live `pipeline-runs/` objects (including the
-HTML evaluation report) after 90 days and archived generations under
-`pipeline-runs/`, `pipelines/` and `functions/`
-after 30 days noncurrent. Bucket versioning means that deleting a live run
+The train task writes a versioned `training_report` JSON artifact with split
+counts, best iteration, calibrated threshold and optional validation log loss.
+The evaluate task writes a versioned `evaluation_summary` JSON artifact
+alongside the HTML UI report and joblib evaluation. Its `test_window` holds
+UTC start/end anchors and the common test row count; `registration_eligible`
+uses the same persistence-F1 gate as the DAG. The `challenger`, nullable
+`champion`, and `baselines.persistence` / `baselines.precipitation_threshold`
+fields hold scalar metrics, per-model row counts and 2×2 confusion matrices
+(actual dry/rain rows, predicted dry/rain columns). Undefined probability
+metrics are JSON `null`, and persistence can score fewer rows than the full
+test window. When registration runs, the promote task writes a versioned
+`promotion_summary` JSON artifact with the registered model reference, the
+actual alias-move boolean, challenger/champion F1, promotion epsilon and alias.
+A baseline-gated run has no promotion summary. `promoted` means the alias moved,
+not that the backend is ready. These artifacts contain no row-level forecast
+or location data; they do not change the serving bundle or the HTML report.
+
+`infra/main/buckets.tf` deletes live `pipeline-runs/` objects (including all
+three JSON summaries and the HTML evaluation report) after 90 days and archived
+generations under `pipeline-runs/`, `pipelines/` and `functions/` after 30 days
+noncurrent. Bucket versioning means that deleting a live run
 output initially archives it; the noncurrent rule reclaims that copy later.
 No lifecycle rule matches `models/`: registered bundles remain available for
 an older `@production` version, regardless of when it was trained. These GCS

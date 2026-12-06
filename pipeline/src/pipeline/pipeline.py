@@ -109,12 +109,13 @@ def will_it_rain_pipeline(
             location=location,
         ).set_display_name("Promote production model")
 
-        # Same `== True` dance as the evaluate gate above: promote.output is
-        # a PipelineParameterChannel, not a bool. The publish step only runs
-        # when the alias was actually moved (first run or challenger win) —
+        # Same `== True` dance as the evaluate gate above: the Boolean
+        # return channel is named "Output" alongside the JSON artifact.
+        # The publish step only runs when the alias was actually moved
+        # (first run or challenger win) —
         # downstream, a Cloud Function bumps the backend Cloud Run service so
         # the next revision picks up the new @production model.
-        with dsl.If(promote.output == True, name="publish-promotion"):  # noqa: E712
+        with dsl.If(promote.outputs["Output"] == True, name="publish-promotion"):  # noqa: E712
             publish_promotion_op(
                 registered_model_resource_name=register.output,
                 project=project,

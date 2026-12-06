@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from html.parser import HTMLParser
+import json
 from xml.etree import ElementTree
 
 import numpy as np
@@ -13,9 +14,15 @@ from matplotlib import rcParams
 import seaborn as sns
 from kfp.dsl import ClassificationMetrics, Metrics
 
-from pipeline.components.evaluate import BaselineMetrics, EvaluationResult, _metrics
+from pipeline.components.evaluate import (
+    BaselineMetrics,
+    EvaluationResult,
+    _metrics,
+    eligible_for_registration,
+)
 from pipeline.components import evaluation_report
 from pipeline.components.evaluation_report import EvaluationRow, _rows, render_evaluation_report
+from pipeline.components.evaluation_summary import save_evaluation_summary
 from pipeline.components.report_metrics import report_classification
 
 
@@ -94,6 +101,7 @@ def test_evaluation_component_declares_renderable_html_output(tmp_path):
     spec = yaml.safe_load(spec_path.read_text())
     artifacts = spec["components"]["comp-evaluate-op"]["outputDefinitions"]["artifacts"]
     assert artifacts["report"]["artifactType"]["schemaTitle"] == "system.HTML"
+    assert artifacts["evaluation_summary"]["artifactType"]["schemaTitle"] == "system.Artifact"
     assert artifacts["metrics"]["artifactType"]["schemaTitle"] == "system.Metrics"
 
 
@@ -177,6 +185,99 @@ def test_complete_report_and_kfp_artifacts_agree():
     report_classification("challenger", result.challenger, scalars, chart)
     assert scalars.metadata == {"challenger_f1": pytest.approx(0.5)}
     assert chart.metadata["confusionMatrix"]["rows"] == [{"row": [1, 1]}, {"row": [1, 1]}]
+
+
+def test_evaluation_json_agrees_with_html_and_gate(tmp_path):
+    result = _evaluation()
+    _, parsed = _parse(result)
+    path = tmp_path / "evaluation.json"
+    save_evaluation_summary(result, path)
+    summary = json.loads(path.read_text(encoding="utf-8"))
+
+    assert summary["schema_version"] == 1
+    assert summary["test_window"] == {
+        "start": result.test_start.isoformat(),
+        "end": result.test_end.isoformat(),
+        "n_rows": 4,
+    }
+    assert summary["registration_eligible"] is eligible_for_registration(result) is True
+    values = (
+        summary["challenger"],
+        summary["champion"],
+        summary["baselines"]["persistence"],
+        summary["baselines"]["precipitation_threshold"],
+    )
+    for row, metrics in zip(parsed.tables[1][1:], values, strict=True):
+        assert metrics["f1"] == pytest.approx(float(row[1]), abs=0.0005)
+        assert metrics["n_rows"] == int(row[6])
+        assert metrics["roc_auc"] == (
+            None if row[7] == "N/A" else pytest.approx(float(row[7]), abs=0.0005)
+        )
+    assert summary["challenger"]["matrix"] == [[1, 1], [1, 1]]
+    assert parsed.tables[2][1:] == [
+        ["Actual dry", "1 (50.0%)", "1 (50.0%)"],
+        ["Actual rain", "1 (50.0%)", "1 (50.0%)"],
+    ]
+    persistence = summary["baselines"]["persistence"]
+    assert persistence["n_rows"] == int(parsed.tables[1][3][6]) == 3
+    assert persistence["matrix"] == [[1, 0], [2, 0]]
+    assert persistence["roc_auc"] is None
+    assert summary["baselines"]["precipitation_threshold"]["n_rows"] == 3
+
+
+@pytest.mark.parametrize("baseline_f1,eligible", [(0.5, True), (0.6, False)])
+def test_evaluation_json_uses_exact_registration_gate(tmp_path, baseline_f1, eligible):
+    result = _evaluation()
+    result = replace(
+        result,
+        baselines=replace(
+            result.baselines,
+            persistence=replace(result.baselines.persistence, f1=baseline_f1),
+        ),
+    )
+    path = tmp_path / "evaluation.json"
+    save_evaluation_summary(result, path)
+    summary = json.loads(path.read_text())
+    _, parsed = _parse(result)
+    assert summary["registration_eligible"] is eligible_for_registration(result) is eligible
+    assert summary["baselines"]["persistence"]["f1"] == float(parsed.tables[1][3][1])
+
+
+def test_evaluation_json_missing_champion_and_undefined_auc(tmp_path):
+    result = _evaluation(champion=False, single_class=True)
+    path = tmp_path / "evaluation.json"
+    save_evaluation_summary(result, path)
+    summary = json.loads(path.read_text())
+    _, parsed = _parse(result)
+    assert summary["champion"] is None
+    assert "No champion was available" in render_evaluation_report(result)
+    assert summary["challenger"]["roc_auc"] is None
+    assert summary["challenger"]["average_precision"] is None
+    assert summary["challenger"]["brier_score"] is not None
+    assert parsed.tables[1][1][7:9] == ["N/A", "N/A"]
+    assert summary["challenger"]["matrix"] == [[1, 1], [0, 0]]
+    assert summary["baselines"]["persistence"]["n_rows"] == 1
+    assert summary["test_window"]["n_rows"] == 2
+
+
+def test_evaluation_json_converts_numpy_numeric_values(tmp_path):
+    result = _evaluation()
+    result = replace(
+        result,
+        challenger=replace(
+            result.challenger,
+            f1=np.float32(0.5),
+            n_rows=np.int64(4),
+            matrix=[[np.int64(1), np.int64(1)], [np.int64(1), np.int64(1)]],
+        ),
+        n_test_rows=np.int64(4),
+    )
+    path = tmp_path / "evaluation.json"
+    save_evaluation_summary(result, path)
+    summary = json.loads(path.read_text())
+    assert type(summary["challenger"]["f1"]) is float
+    assert type(summary["challenger"]["matrix"][0][0]) is int
+    assert type(summary["test_window"]["n_rows"]) is int
 
 
 def test_confusion_matrix_percentages_use_each_actual_class_not_total_rows():

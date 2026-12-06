@@ -21,6 +21,40 @@ SERVING_MODEL_FILENAME = "model.txt"
 SERVING_METADATA_FILENAME = "serving.json"
 
 
+def training_summary(prepared: PreparedData, trained_model: TrainedModel) -> dict[str, object]:
+    """Portable report data; independent of the joblib and serving contracts.
+
+    LightGBM's best iteration is 1-based. The validation history can extend
+    past it by the early-stopping patience; keep the full observed curve.
+    """
+    model = trained_model.model
+    best_iteration = model.best_iteration_ or model.n_iter_ or None
+    # train() supplies only the validation fold as an eval set; LightGBM
+    # names that set valid_0 and records its binary objective as log loss.
+    history = model.evals_result_.get("valid_0", {}).get("binary_logloss")
+    return {
+        "schema_version": 1,
+        "split_rows": {
+            "train": int(len(prepared.train)),
+            "val": int(len(prepared.val)),
+            "test": int(len(prepared.test)),
+        },
+        "best_iteration": int(best_iteration) if best_iteration is not None else None,
+        "threshold": float(trained_model.threshold),
+        "validation_logloss": [float(value) for value in history] if history else None,
+    }
+
+
+def save_training_summary(
+    prepared: PreparedData, trained_model: TrainedModel, path: str | Path
+) -> None:
+    """Write the versioned JSON report artifact for this run."""
+    Path(path).write_text(
+        json.dumps(training_summary(prepared, trained_model), indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 def train(
     prepared: PreparedData,
     *,

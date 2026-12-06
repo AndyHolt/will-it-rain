@@ -122,6 +122,11 @@ class EvaluationResult:
     n_test_rows: int
 
 
+def eligible_for_registration(result: EvaluationResult) -> bool:
+    """Register only challengers matching or beating the persistence baseline."""
+    return bool(result.challenger.f1 >= result.baselines.persistence.f1)
+
+
 def _metrics(
     y_true: np.ndarray, y_pred: np.ndarray, probabilities: np.ndarray | None = None
 ) -> EvalMetrics:
