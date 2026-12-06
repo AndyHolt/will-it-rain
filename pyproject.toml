@@ -11,6 +11,7 @@ members = [
     "will_it_rain_shared",
     "pipeline",
     "model_refresher",
+    "pipeline_reporter",
     "golden_fixtures",
 ]
 

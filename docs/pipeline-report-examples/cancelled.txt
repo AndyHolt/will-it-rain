@@ -1,0 +1,14 @@
+Pipeline Cancelled
+
+Run and timing
+Job: preview-cancelled
+State: Cancelled
+Created: 2025-06-01 08:00:00 UTC
+Started: 2025-06-01 08:03:00 UTC
+Ended: 2025-06-01 08:17:30 UTC
+Elapsed: 0:14:30
+
+Cancellation context
+No error details were provided by Vertex AI.
+
+Run: https://console.cloud.google.com/vertex-ai/locations/europe-west2/pipelines/runs/preview-cancelled?project=preview-project
