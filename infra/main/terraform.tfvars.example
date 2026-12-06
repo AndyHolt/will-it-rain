@@ -13,3 +13,9 @@ cosmos_uk_site_code = "<COSMOS_UK_SITE_CODE>"
 # notification channels require an explicit address — there's no
 # "send to project owner" fallback for alert policies.
 notification_email = "<YOUR_EMAIL>"
+
+# Must be verified in Resend before the reporter function is deployed.
+report_sender = "reports@<VERIFIED_DOMAIN>"
+
+# Override only during a planned key rotation; the first version is 1.
+# report_resend_secret_version = "2"

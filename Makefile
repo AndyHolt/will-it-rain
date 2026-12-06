@@ -63,6 +63,17 @@ MODEL_REFRESHER_SOURCE_DIR := model_refresher
 MODEL_REFRESHER_ZIP        := build/model_refresher.zip
 MODEL_REFRESHER_SOURCES    := $(shell find $(MODEL_REFRESHER_SOURCE_DIR) -type f)
 
+# Only deploy runtime files: tests, previews and local __pycache__ must not
+# become part of the Cloud Functions source bundle. Use the same fixed GCS
+# path / object-generation mechanism as the refresher for Terraform rollout.
+PIPELINE_REPORTER_SOURCE_DIR := pipeline_reporter
+PIPELINE_REPORTER_ZIP        := build/pipeline_reporter.zip
+PIPELINE_REPORTER_SOURCES    := $(PIPELINE_REPORTER_SOURCE_DIR)/main.py \
+				$(PIPELINE_REPORTER_SOURCE_DIR)/report.py \
+				$(PIPELINE_REPORTER_SOURCE_DIR)/pyproject.toml \
+				$(PIPELINE_REPORTER_SOURCE_DIR)/templates/report.html \
+				$(PIPELINE_REPORTER_SOURCE_DIR)/templates/report.txt
+
 .DEFAULT_GOAL := help
 
 .PHONY: help \
@@ -77,6 +88,7 @@ MODEL_REFRESHER_SOURCES    := $(shell find $(MODEL_REFRESHER_SOURCE_DIR) -type f
 	trigger-pipeline-from-local trigger-pipeline-via-scheduler clean \
 	backend-image backend-deploy \
 	model-refresher-source upload-model-refresher-source \
+	pipeline-reporter-source upload-pipeline-reporter-source \
 	golden-fixtures \
 	frontend-build frontend-site-check frontend-deploy frontend-icons \
 	tf-init tf-plan tf-apply
@@ -329,6 +341,21 @@ $(MODEL_REFRESHER_ZIP): $(MODEL_REFRESHER_SOURCES)
 # Same staging pattern as `upload-pipeline`.
 upload-model-refresher-source: $(MODEL_REFRESHER_ZIP)
 	gcloud storage cp $(MODEL_REFRESHER_ZIP) gs://$(ARTEFACTS_BUCKET)/functions/model_refresher.zip
+
+# Cloud Functions expects main.py and pyproject.toml at the archive root;
+# report.py and templates/ are imported/read relative to that root. Recreate
+# the zip rather than updating it in place, so deleted templates cannot linger.
+pipeline-reporter-source: $(PIPELINE_REPORTER_ZIP)
+
+$(PIPELINE_REPORTER_ZIP): $(PIPELINE_REPORTER_SOURCES)
+	@mkdir -p $(dir $@)
+	@rm -f $@
+	cd $(PIPELINE_REPORTER_SOURCE_DIR) && zip -q ../$(PIPELINE_REPORTER_ZIP) main.py report.py pyproject.toml templates/report.html templates/report.txt
+
+# Upload only when explicitly requested (or from the gated deploy workflow).
+# infra/main will read the staged object's generation to roll the function.
+upload-pipeline-reporter-source: $(PIPELINE_REPORTER_ZIP)
+	gcloud storage cp $(PIPELINE_REPORTER_ZIP) gs://$(ARTEFACTS_BUCKET)/functions/pipeline_reporter.zip
 
 clean:
 	rm -rf build/

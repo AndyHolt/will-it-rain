@@ -1,0 +1,16 @@
+Pipeline Failed
+
+Run and timing
+Job: preview-failed
+State: Failed
+Created: 2025-06-01 08:00:00 UTC
+Started: 2025-06-01 08:03:00 UTC
+Ended: 2025-06-01 08:17:30 UTC
+Elapsed: 0:14:30
+
+Failure context
+Error: Code 13: PermissionDenied
+Failed task: fetch-observations-op
+Task error: Code 7: PermissionDenied
+
+Run: https://console.cloud.google.com/vertex-ai/locations/europe-west2/pipelines/runs/preview-failed?project=preview-project

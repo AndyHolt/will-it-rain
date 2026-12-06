@@ -1,0 +1,64 @@
+{# Email-safe sRGB approximations of the light tokens in frontend/src/index.css.
+   No CSS variables, external fonts, stylesheet, SVG or script: mail clients may drop them. #}
+{% set ink = '#0a0a0a' %}
+{% set muted = '#737373' %}
+{% set surface = '#f5f5f5' %}
+{% set line = '#e5e5e5' %}
+{% set font = "'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" %}
+{% set badge_border = '#bbf7d0' if state == 'Succeeded' else '#fecaca' if state == 'Failed' else line %}
+{% set badge_background = '#f0fdf4' if state == 'Succeeded' else '#fef2f2' if state == 'Failed' else surface %}
+{% set badge_text = '#166534' if state == 'Succeeded' else '#b91c1c' if state == 'Failed' else ink %}
+{% macro table(rows) -%}
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;color:{{ ink }};font-family:{{ font }};font-size:14px;">
+{% for label, value in rows %}<tr><th align="left" style="padding:10px 12px;border-bottom:1px solid {{ line }};color:{{ muted }};font-weight:400;vertical-align:top;">{{ label }}</th><td style="padding:10px 12px;border-bottom:1px solid {{ line }};font-weight:500;word-break:break-word;">{{ value }}</td></tr>
+{% endfor %}</table>
+{%- endmacro %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="{{ surface }}" style="width:100%;background-color:{{ surface }};color:{{ ink }};font-family:{{ font }};font-size:14px;line-height:1.5;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:680px;width:100%;background-color:#ffffff;border:1px solid {{ line }};border-radius:12px;">
+<tr><td style="padding:24px;word-break:break-word;">
+<h1 style="margin:0;color:{{ ink }};font-family:{{ font }};font-size:26px;font-weight:600;letter-spacing:-0.02em;line-height:1.2;">Will it rain?</h1>
+<p style="margin:6px 0 16px;color:{{ muted }};font-size:14px;">Pipeline run report</p>
+<p style="display:inline-block;margin:0 0 8px;padding:5px 10px;border:1px solid {{ badge_border }};border-radius:6px;background-color:{{ badge_background }};color:{{ badge_text }};font-weight:600;">{{ state }}</p>
+<h2 style="margin:20px 0 8px;color:{{ ink }};font-size:16px;font-weight:600;">Run and timing</h2>
+{{ table(job_rows) }}
+{% if success %}
+<h2 style="margin:28px 0 8px;color:{{ ink }};font-size:16px;font-weight:600;">Registration and promotion</h2>
+{{ table(success.decision) }}
+<h2 style="margin:28px 0 8px;color:{{ ink }};font-size:16px;font-weight:600;">Training and test window</h2>
+{{ table(success.training) }}
+<h2 style="margin:28px 0 8px;color:{{ ink }};font-size:16px;font-weight:600;">Evaluation</h2>
+<table id="evaluation-results" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;color:{{ ink }};font-family:{{ font }};font-size:13px;">
+<thead><tr><th scope="col" align="left" bgcolor="{{ surface }}" style="padding:10px 6px;background-color:{{ surface }};border-bottom:1px solid {{ line }};text-align:left;">Model</th>{% for label in ('Rows', 'F1', 'Precision', 'Recall', 'ROC AUC') %}<th scope="col" align="right" bgcolor="{{ surface }}" style="padding:10px 6px;background-color:{{ surface }};border-bottom:1px solid {{ line }};text-align:right;">{{ label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for model in success.metrics %}<tr><th scope="row" align="left" style="padding:10px 6px;border-bottom:1px solid {{ line }};font-weight:500;">{{ model.model }}</th>{% for value in (model.rows, model.f1, model.precision, model.recall, model.roc_auc) %}<td align="right" style="padding:10px 6px;border-bottom:1px solid {{ line }};text-align:right;">{{ value }}</td>{% endfor %}</tr>
+{% endfor %}</tbody>
+</table>
+<h2 style="margin:28px 0 4px;color:{{ ink }};font-size:16px;font-weight:600;">Confusion matrices</h2>
+<p style="margin:0 0 14px;color:{{ muted }};font-size:13px;">Rows are actual outcomes, columns are predicted outcomes. Percentages are of each actual-class row (N/A for an empty row).</p>
+{% for model in success.metrics %}
+<h3 style="margin:18px 0 6px;color:{{ ink }};font-size:14px;font-weight:600;">{{ model.model }}</h3>
+{% if model.confusion %}
+<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;max-width:430px;width:100%;color:{{ ink }};font-family:{{ font }};font-size:13px;">
+<thead><tr><th scope="col" align="left" bgcolor="{{ surface }}" style="padding:8px 10px;background-color:{{ surface }};border-bottom:1px solid {{ line }};text-align:left;">Actual / Predicted</th><th scope="col" align="right" bgcolor="{{ surface }}" style="padding:8px 10px;background-color:{{ surface }};border-bottom:1px solid {{ line }};text-align:right;">Dry</th><th scope="col" align="right" bgcolor="{{ surface }}" style="padding:8px 10px;background-color:{{ surface }};border-bottom:1px solid {{ line }};text-align:right;">Rain</th></tr></thead>
+<tbody>
+{% for row in model.confusion %}<tr><th scope="row" align="left" style="padding:8px 10px;border-bottom:1px solid {{ line }};font-weight:500;">{{ row.actual }}</th><td align="right" style="padding:8px 10px;border-bottom:1px solid {{ line }};text-align:right;">{{ row.predicted_dry }}</td><td align="right" style="padding:8px 10px;border-bottom:1px solid {{ line }};text-align:right;">{{ row.predicted_rain }}</td></tr>
+{% endfor %}</tbody>
+</table>
+{% else %}
+<p style="margin:0;color:{{ muted }};font-size:13px;">No champion available; no confusion matrix.</p>
+{% endif %}
+{% endfor %}
+{% else %}
+<h2 style="margin:20px 0 8px;color:{{ ink }};font-size:16px;font-weight:600;">{{ "Cancellation context" if state == "Cancelled" else "Failure context" }}</h2>
+{% if failure %}
+{{ table(failure) }}
+{% else %}
+<p style="margin:0;color:{{ muted }};">No error details were provided by Vertex AI.</p>
+{% endif %}
+{% endif %}
+<p style="margin:28px 0 0;padding-top:16px;border-top:1px solid {{ line }};"><a href="{{ url }}" style="color:{{ ink }};font-weight:600;text-decoration:underline;">View pipeline run</a> <span style="color:{{ muted }};">for full details.</span></p>
+</td></tr>
+</table>
+</td></tr>
+</table>

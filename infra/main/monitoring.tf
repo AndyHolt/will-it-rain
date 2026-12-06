@@ -6,11 +6,10 @@
 # fire one email per match. No pipeline-code wiring required; this works
 # for any PipelineJob in the project, including manual one-off runs.
 #
-# The email body is constrained to Cloud Monitoring's alert template
-# (state + resource label + run-UI link). For richer content (eval F1s,
-# promotion outcome), we'd need a separate notify component publishing a
-# structured log that this policy filters on instead — deferred until
-# the basic version proves insufficient.
+# The email body is constrained to Cloud Monitoring's alert template.
+# Keep this policy while the log-sink → reporter path is verified for success,
+# failure and cancellation. Duplicate emails are expected during that period;
+# remove/narrow it only after the respective paths have been verified.
 # ---------------------------------------------------------------------------
 
 resource "google_monitoring_notification_channel" "pipeline_email" {

@@ -12,6 +12,7 @@ members = [
     "golden-fixtures",
     "model-refresher",
     "pipeline",
+    "pipeline-reporter",
     "will-it-rain",
     "will-it-rain-shared",
 ]
@@ -1358,6 +1359,29 @@ requires-dist = [
 ]
 
 [[package]]
+name = "pipeline-reporter"
+version = "0.1.0"
+source = { editable = "pipeline_reporter" }
+dependencies = [
+    { name = "cloudevents" },
+    { name = "functions-framework" },
+    { name = "google-cloud-aiplatform" },
+    { name = "google-cloud-storage" },
+    { name = "jinja2" },
+    { name = "resend" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cloudevents", specifier = ">=1.11.0" },
+    { name = "functions-framework", specifier = ">=3.8.0" },
+    { name = "google-cloud-aiplatform", specifier = ">=1.60.0" },
+    { name = "google-cloud-storage", specifier = ">=2.18.0" },
+    { name = "jinja2", specifier = ">=3.1.0,<4" },
+    { name = "resend", specifier = ">=2.56.3,<3" },
+]
+
+[[package]]
 name = "pluggy"
 version = "1.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1679,6 +1703,19 @@ wheels = [
 ]
 
 [[package]]
+name = "resend"
+version = "2.56.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "requests" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/43/86/0378509f979ecf2b007e3a4325933c495ac8dbb87d48f5e8d080ff8c5be0/resend-2.56.3.tar.gz", hash = "sha256:e375adce858a5aefaa45403343dc6e162f678172acb0d3c05901e4a08b732333", size = 89222, upload-time = "2026-12-03T21:13:25.578Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/37/0f/deded9395dd65166cc3fc06d63c3fbe7459def6720913a691cbc6afaf276/resend-2.56.3-py3-none-any.whl", hash = "sha256:2f7d75c1c9b61a8daae9a82bfbcc9bf4551e95f61d92c4336e791f5b08d970db", size = 130069, upload-time = "2026-12-03T21:13:24.299Z" },
+]
+
+[[package]]
 name = "ruff"
 version = "0.15.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1902,7 +1939,7 @@ source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h11" },
     { name = "jh2" },
-    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'aarch64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32')" },
+    { name = "qh3", marker = "((platform_machine == 'AMD64' and platform_python_implementation == 'CPython') or (platform_machine == 'ARM64' and platform_python_implementation == 'CPython') or (platform_machine == 'arm64' and platform_python_implementation == 'CPython') or (platform_machine == 'armv7l' and platform_python_implementation == 'CPython') or (platform_machine == 'i686' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64' and platform_python_implementation == 'CPython') or (platform_machine == 'ppc64le' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64' and platform_python_implementation == 'CPython') or (platform_machine == 'riscv64gc' and platform_python_implementation == 'CPython') or (platform_machine == 's390x' and platform_python_implementation == 'CPython') or (platform_machine == 'x86' and platform_python_implementation == 'CPython') or (platform_machine == 'x86_64' and platform_python_implementation == 'CPython')) and (sys_platform == 'darwin' or sys_platform == 'linux' or sys_platform == 'win32') or platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and (sys_platform == 'linux' or sys_platform == 'win32')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/63/d9/ef97b7a7364e4e14eff0a0a81e4ea359ec00e68412c656a4e21ba2ce5eb4/urllib3_future-2.20.904.tar.gz", hash = "sha256:11aa6b3eda9a1c8da9716c22481af8e3b761f0e9785b51baad0810e4cdb4db96", size = 1276622, upload-time = "2026-05-13T03:11:05.401Z" }
 wheels = [

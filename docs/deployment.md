@@ -177,16 +177,17 @@ signals.
 This tests the function, event delivery, and backend rollout, but not the
 pipeline publisher or a genuine alias change.
 
-## Pipeline report email credential (preparatory)
+## Pipeline terminal-state email reports
 
 `infra/main/report_email_secret.tf` provisions the Secret Manager container
-`pipeline-report-resend-api-key` and enables the API. It **does not** create a
-version or deploy a reporter: pipeline-finished Cloud Monitoring emails stay
-unchanged. Terraform state contains only secret metadata, not the key. The
-Terraform SA needs the project-level `roles/secretmanager.admin` granted in
-`infra/bootstrap/main.tf` to create the container and later manage its IAM;
-this is privileged access, so restrict impersonation of that SA. Apply the
-bootstrap change **manually as an authorized human before the main apply**:
+`pipeline-report-resend-api-key` but never a version. Terraform state contains
+only secret metadata and the numeric version reference, **not** the API key.
+The Terraform SA needs `roles/secretmanager.admin` for the container and its
+IAM, and `roles/logging.configWriter` to create the terminal-state log sink.
+Both project roles are granted by `infra/bootstrap/main.tf`; restrict
+impersonation of this privileged SA. Apply bootstrap **manually as an
+authorized human before main apply** (and obtain separate authorization for
+both applies):
 
 ```sh
 make tf-plan TF_MODULE=infra/bootstrap   # GCP-backed; review before apply
@@ -195,8 +196,9 @@ make tf-plan                             # review container creation
 make tf-apply                            # separately authorized
 ```
 
-Only after the container exists, a designated operator with permission to add
-versions should supply the first Resend API key. Use Secret Manager's console
+**Before merging the reporter function deployment**, confirm the container
+exists and the first version is enabled. A designated operator with permission
+to add versions supplies the first Resend API key. Use Secret Manager's console
 (Add new version) or, in an interactive Bash shell with tracing disabled,
 enter it without terminal echo and stream it to `gcloud` via stdin (not an
 argument, file, tfvars, CI secret or Terraform resource):
@@ -212,18 +214,100 @@ gcloud secrets versions list pipeline-report-resend-api-key \
   --project="$PROJECT_ID" --format='table(name,state,createTime)'
 ```
 
-Verify a version is **ENABLED** without reading its payload. Limit human
-access to the few operators who add/rotate versions; do not grant general
-users or the reporter runtime project-wide secret access. The PR 3 function
-will be granted access only to this secret. Create and verify a first version
-**before** PR 3's automated Terraform apply references it; a container alone
-cannot supply a runtime key. For rotation, add and verify a new version via
-the same secure path, then roll the reporter function to the intended version
-(when its version reference is defined in PR 3) so warm instances receive the
-new key. Verify mail delivery before disabling the previous version; do not
-assume that replacing a version in Secret Manager refreshes running instances.
-Deleting this container requires an intentional Terraform change because
-`prevent_destroy` guards it.
+Verify version `1` is **ENABLED** without reading its payload; the default
+`report_resend_secret_version` is pinned to `"1"`, not `latest`. If the first
+usable version has a different number, set the variable to that enabled version
+before apply. Limit human access to the few operators who add/rotate versions;
+the runtime SA receives `secretAccessor` only on this secret. Confirm that the
+Resend sending domain and `report_sender` address are verified and that
+`notification_email` can receive mail from it (including when it is a Google
+Group). Set `report_sender` in local gitignored `infra/main/terraform.tfvars`,
+and GitHub Actions secret `REPORT_SENDER` for CI (an address, **not** the API
+key), alongside the other Terraform configuration secrets. CI receives no
+Resend API key value; an absent sender fails validation.
+
+With an approved deployment, stage the source *before* the main apply:
+
+```sh
+make pipeline-reporter-source           # local zip only
+make upload-pipeline-reporter-source    # GCS write; requires approval
+make tf-plan                            # GCP-backed; review IAM, sink and function
+make tf-apply                           # separately authorized
+```
+
+CI performs upload before apply on reporter source, Makefile or config changes,
+and Terraform tracks the object generation. The sink exports only terminal
+`will-it-rain-train` PipelineJob events to `pipeline-terminal-reports`; its
+unique writer identity can publish only to that topic. Eventarc invokes the
+gen-2 `pipeline-reporter` function. The runtime SA can read Vertex jobs, read
+the run-artifacts bucket, receive/invoke events, and access only the reporter
+secret. The function checks the project/region/job name and reads JSON summaries
+only from the same run on success; failed and cancelled jobs need no artifacts.
+It renders text and HTML with a run link, not the Vertex HTML artifact. The
+Monitoring terminal-state policy remains enabled: **expect two messages per
+terminal run** until each replacement path has been verified. No delivery
+ledger is created.
+
+### Verify delivery and respond to failures
+
+On an approved live success, inspect a recent terminal log entry and confirm
+that the sink filter matches its `logName`, `pipelineName`, state and resource
+labels. Confirm the sink's `writerIdentity` has topic publisher access, the
+Pub/Sub subscription created by Eventarc receives the entry, and a successful
+Cloud Run request appears for `pipeline-reporter`. Use the real run ID to
+compare the email's UTC timestamps, metrics and baseline/promotion decision to
+that run's Vertex task JSON. Exercise baseline-gated, registered-but-not-
+promoted and promoted successes as they naturally occur or through approved
+controlled runs; never infer promotion from a task's presence. A publication
+from the refresher's `model-promoted` topic does **not** test this sink.
+
+Arrange separately approved controlled failed and cancelled PipelineJobs; do
+not cancel the weekly production run just to test email. Verify each terminal
+log entry is routed through the sink and produces a status mail with available
+error context, timing and run link even without summaries. The read-only
+preflight established success and failure log shapes, **not** cancellation or
+sink delivery. If cancellation cannot be exercised, leave its old alert in
+place. Only after all three states are verified, retire the generic terminal-
+state incident policy in a follow-up; preserve the reporter failure alert.
+
+For diagnosis (after loading `config.env`), inspect sink, Eventarc and function
+request logs, and Resend's delivery records for the job ID in the subject:
+
+```sh
+set -a; . ./config.env; set +a
+gcloud logging sinks describe pipeline-terminal-reports --project="$PROJECT_ID"
+gcloud pubsub topics get-iam-policy pipeline-terminal-reports --project="$PROJECT_ID"
+gcloud functions describe pipeline-reporter --v2 --project="$PROJECT_ID" --region="$REGION"
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="pipeline-reporter"' \
+  --project="$PROJECT_ID" --limit=30 --format='table(timestamp,severity,httpRequest.status,textPayload)'
+```
+
+The separate `pipeline_reporter_errors` Monitoring policy alerts on failed
+function requests (HTTP 4xx/5xx, including invoker 403s); the generic terminal-state alert also remains
+active during verification. Do not print API keys, full incoming payloads or
+email contents in logs. Eventarc retries failed invocations, and the function
+retries concurrent Resend idempotency conflicts with bounded backoff; inspect
+repeated failed requests, invalid events, missing artifacts, 403s and Resend delivery
+failures rather than treating an accepted request as mailbox delivery. A
+changed recipient/template for an in-flight retry can yield a non-retryable
+Resend `409 invalid_idempotent_request`; fix the cause, do not mint a new
+idempotency key automatically. Same-job sends use a stable key and identical
+payload for the immutable run. Resend dedupes identical requests for only
+**24 hours after first acceptance**: a later replay or post-send crash can
+cause a duplicate. No durable sent marker or strict retry-age cutoff exists;
+check the job ID in Resend delivery records before manual replay. If log sink
+delivery is unsuitable, retain the old failure/cancellation policy while
+revisiting the trigger.
+
+For key rotation, add a version via the secure path above, verify it is enabled,
+then set `report_resend_secret_version` to its **numeric** version (in local
+`terraform.tfvars` or GitHub Actions variable `REPORT_RESEND_SECRET_VERSION`)
+and apply to roll the function.
+Warm instances do not automatically refresh injected environment variables.
+Send an approved smoke test and confirm delivery before disabling the old
+version. Changing the key or template during a pending retry may change the
+Resend request outcome; inspect delivery records. Deleting the secret requires
+an intentional Terraform change because `prevent_destroy` guards it.
 
 ## Storage retention
 

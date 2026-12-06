@@ -15,12 +15,16 @@ Workflows under `.github/workflows/`:
 Each job is gated on the path filter for its component:
 
 1. `changes` — dorny/paths-filter → `pipeline` / `backend` / `frontend` /
-   `infra` / `model_refresher` booleans.
+   `infra` / `model_refresher` / `pipeline_reporter` booleans.
 2. `build-pipeline-image`, `build-backend-image` —
    `docker buildx … --push :latest`.
 3. `compile-and-upload-pipeline` — `make compile-pipeline` + `make upload-pipeline`.
-4. `terraform-apply` — runs when pipeline, infra **or** model_refresher changed.
-   Waits on the upload because `scheduler.tf` reads the GCS YAML at plan time.
+   The two function source jobs zip and upload `model_refresher/` and
+   `pipeline_reporter/` to fixed GCS paths when their inputs change.
+4. `terraform-apply` — runs when pipeline, infra, model_refresher **or**
+   pipeline_reporter changed. Waits on the uploads because `scheduler.tf`
+   reads the GCS YAML and both functions read their zip generations at plan
+   time; a reporter source-only change rolls the function.
    Backend and frontend code changes don't alter TF state, so they don't
    trigger apply.
 5. `backend-deploy` — `gcloud run services update` against the
@@ -83,8 +87,14 @@ provider path embeds the project *number*, which `config.env` doesn't carry.
 ## Required GitHub secrets
 
 Set on the repo: `WEATHER_LATITUDE`, `WEATHER_LONGITUDE`, `COSMOS_UK_SITE_CODE`,
-`NOTIFICATION_EMAIL`. Passed to TF as `TF_VAR_*` env vars; mirrors the gitignored
-`infra/main/terraform.tfvars` used locally.
+`NOTIFICATION_EMAIL`, and `REPORT_SENDER` (a verified Resend sender address).
+Passed to TF as `TF_VAR_*` env vars; mirrors the gitignored
+`infra/main/terraform.tfvars` used locally. The sender address is not itself
+sensitive, but follows the same CI configuration convention. Optionally set the
+GitHub Actions **variable** `REPORT_RESEND_SECRET_VERSION` to an enabled numeric
+Secret Manager version (default `1`) during key rotation; neither it nor the
+sender secret contains API key material.
+The first version must already exist before the reporter function is applied.
 
 The project and region are deliberately *not* secrets — they aren't sensitive,
 and they need to be reviewable in a diff. They live in `config.env`.

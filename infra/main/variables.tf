@@ -47,6 +47,25 @@ variable "notification_email" {
   description = "Recipient of pipeline-run alert emails (success/failure/cancelled)."
 }
 
+variable "report_sender" {
+  type        = string
+  description = "Resend sender address on a verified sending domain (e.g. reports@example.com)."
+  validation {
+    condition     = length(trimspace(var.report_sender)) > 0
+    error_message = "Set report_sender to a Resend-verified sending address before deployment."
+  }
+}
+
+variable "report_resend_secret_version" {
+  type        = string
+  description = "Enabled numeric Secret Manager version injected into the reporter; change explicitly to rotate."
+  default     = "1"
+  validation {
+    condition     = can(regex("^[1-9][0-9]*$", var.report_resend_secret_version))
+    error_message = "Use an enabled numeric version (not latest) for report_resend_secret_version."
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Non-secret config with sensible defaults.
 # Override via TF_VAR_<name> in CI to pin per-commit artefacts, etc.

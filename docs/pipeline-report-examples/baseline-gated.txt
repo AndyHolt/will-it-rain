@@ -1,0 +1,53 @@
+Pipeline Succeeded
+
+Run and timing
+Job: preview-baseline-gated
+State: Succeeded
+Created: 2025-06-01 08:00:00 UTC
+Started: 2025-06-01 08:03:00 UTC
+Ended: 2025-06-01 08:17:30 UTC
+Elapsed: 0:14:30
+
+Registration and promotion
+Outcome: Not registered (baseline gate)
+
+Training and test window
+Train rows: 240
+Validation rows: 60
+Test rows: 40
+Threshold: 0.420
+Best iteration: 87
+Validation log loss: 0.390
+Test window: 2025-05-01T00:00:00+00:00 – 2025-06-01T00:00:00+00:00 (40 rows)
+
+Evaluation
+Model                  | Rows |    F1 | Precision | Recall | ROC AUC
+Persistence baseline   |   40 | 0.526 |     0.556 |  0.500 |   0.610
+Precipitation baseline |   40 | 0.595 |     0.647 |  0.550 |   0.650
+Champion               |   40 | 0.842 |     0.889 |  0.800 |   0.870
+Challenger             |   40 | 0.474 |     0.500 |  0.450 |   0.550
+
+Confusion matrices
+Rows are actual outcomes, columns are predicted outcomes. Percentages are of each actual-class row (N/A for an empty row).
+
+Persistence baseline
+Actual / Predicted | Dry          | Rain
+Dry                | 12 (60.0%)   | 8 (40.0%)
+Rain               | 10 (50.0%)   | 10 (50.0%)
+
+Precipitation baseline
+Actual / Predicted | Dry          | Rain
+Dry                | 14 (70.0%)   | 6 (30.0%)
+Rain               | 9 (45.0%)    | 11 (55.0%)
+
+Champion
+Actual / Predicted | Dry          | Rain
+Dry                | 18 (90.0%)   | 2 (10.0%)
+Rain               | 4 (20.0%)    | 16 (80.0%)
+
+Challenger
+Actual / Predicted | Dry          | Rain
+Dry                | 11 (55.0%)   | 9 (45.0%)
+Rain               | 11 (55.0%)   | 9 (45.0%)
+
+Run: https://console.cloud.google.com/vertex-ai/locations/europe-west2/pipelines/runs/preview-baseline-gated?project=preview-project

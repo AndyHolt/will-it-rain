@@ -1,0 +1,47 @@
+Pipeline {{ state }}
+
+Run and timing
+{% for label, value in job_rows %}{{ label }}: {{ value }}
+{% endfor %}
+{% if success %}
+
+Registration and promotion
+{% for label, value in success.decision %}{{ label }}: {{ value }}
+{% endfor %}
+
+Training and test window
+{% for label, value in success.training %}{{ label }}: {{ value }}
+{% endfor %}
+
+Evaluation
+{% set metric_format = '%-22s | %4s | %5s | %9s | %6s | %7s' %}
+{{ metric_format | format('Model', 'Rows', 'F1', 'Precision', 'Recall', 'ROC AUC') }}
+{% for model in success.metrics %}{{ metric_format | format(model.model, model.rows, model.f1, model.precision, model.recall, model.roc_auc) }}
+{% endfor %}
+
+Confusion matrices
+Rows are actual outcomes, columns are predicted outcomes. Percentages are of each actual-class row (N/A for an empty row).
+{% set matrix_format = '%-18s | %-12s | %s' %}
+{% for model in success.metrics %}
+
+{{ model.model }}
+{% if model.confusion %}
+{{ matrix_format | format('Actual / Predicted', 'Dry', 'Rain') }}
+{% for row in model.confusion %}{{ matrix_format | format(row.actual, row.predicted_dry, row.predicted_rain) }}
+{% endfor %}
+{% else %}
+No champion available; no confusion matrix.
+{% endif %}
+{% endfor %}
+{% else %}
+
+{{ "Cancellation context" if state == "Cancelled" else "Failure context" }}
+{% if failure %}
+{% for label, value in failure %}{{ label }}: {{ value }}
+{% endfor %}
+{% else %}
+No error details were provided by Vertex AI.
+{% endif %}
+{% endif %}
+
+Run: {{ url }}
