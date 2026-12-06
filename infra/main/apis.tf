@@ -13,6 +13,7 @@ locals {
     "monitoring.googleapis.com",       # alert policy + notification channel for pipeline runs
     "pubsub.googleapis.com",           # model-promoted topic → backend refresher
     "eventarc.googleapis.com",         # Pub/Sub → Cloud Function trigger
+    "secretmanager.googleapis.com",    # reporter Resend key container (no version in Terraform)
   ]
 }
 
