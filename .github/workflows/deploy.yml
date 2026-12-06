@@ -220,7 +220,7 @@ jobs:
       TF_VAR_weather_longitude: ${{ secrets.WEATHER_LONGITUDE }}
       TF_VAR_cosmos_uk_site_code: ${{ secrets.COSMOS_UK_SITE_CODE }}
       TF_VAR_notification_email: ${{ secrets.NOTIFICATION_EMAIL }}
-      TF_VAR_report_sender: ${{ vars.REPORT_SENDER }}
+      TF_VAR_report_sender: ${{ secrets.REPORT_SENDER }}
       TF_VAR_report_resend_secret_version: ${{ vars.REPORT_RESEND_SECRET_VERSION || '1' }}
     steps:
       - uses: actions/checkout@v4

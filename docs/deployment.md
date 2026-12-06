@@ -222,8 +222,9 @@ the runtime SA receives `secretAccessor` only on this secret. Confirm that the
 Resend sending domain and `report_sender` address are verified and that
 `notification_email` can receive mail from it (including when it is a Google
 Group). Set `report_sender` in local gitignored `infra/main/terraform.tfvars`,
-and GitHub Actions variable `REPORT_SENDER` for CI (an address, **not** the API
-key). CI receives no Resend secret value; an absent sender fails validation.
+and GitHub Actions secret `REPORT_SENDER` for CI (an address, **not** the API
+key), alongside the other Terraform configuration secrets. CI receives no
+Resend API key value; an absent sender fails validation.
 
 With an approved deployment, stage the source *before* the main apply:
 

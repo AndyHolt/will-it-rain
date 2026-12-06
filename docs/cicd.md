@@ -87,13 +87,13 @@ provider path embeds the project *number*, which `config.env` doesn't carry.
 ## Required GitHub secrets
 
 Set on the repo: `WEATHER_LATITUDE`, `WEATHER_LONGITUDE`, `COSMOS_UK_SITE_CODE`,
-`NOTIFICATION_EMAIL`. Passed to TF as `TF_VAR_*` env vars; mirrors the gitignored
-`infra/main/terraform.tfvars` used locally.
-
-Set the GitHub Actions variable `REPORT_SENDER` to a verified Resend sender
-address before deploying the reporter. Optionally set
-`REPORT_RESEND_SECRET_VERSION` to an enabled numeric Secret Manager version
-(default `1`) during key rotation; neither variable contains API key material.
+`NOTIFICATION_EMAIL`, and `REPORT_SENDER` (a verified Resend sender address).
+Passed to TF as `TF_VAR_*` env vars; mirrors the gitignored
+`infra/main/terraform.tfvars` used locally. The sender address is not itself
+sensitive, but follows the same CI configuration convention. Optionally set the
+GitHub Actions **variable** `REPORT_RESEND_SECRET_VERSION` to an enabled numeric
+Secret Manager version (default `1`) during key rotation; neither it nor the
+sender secret contains API key material.
 The first version must already exist before the reporter function is applied.
 
 The project and region are deliberately *not* secrets — they aren't sensitive,
