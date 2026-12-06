@@ -90,10 +90,16 @@ def train_op(
     prepared: Input[Artifact],
     bundle: Output[Model],
     serving: Output[Artifact],
+    training_report: Output[Artifact],
 ) -> None:
     import joblib
 
-    from pipeline.components.train import save_bundle, save_serving_artefacts, train
+    from pipeline.components.train import (
+        save_bundle,
+        save_serving_artefacts,
+        save_training_summary,
+        train,
+    )
 
     prepared_data = joblib.load(prepared.path)
     trained = train(prepared_data)
@@ -101,6 +107,7 @@ def train_op(
     # `serving.path` is a directory here, not a file — save_serving_artefacts
     # writes model.txt and serving.json into it.
     save_serving_artefacts(trained, serving.path)
+    save_training_summary(prepared_data, trained, training_report.path)
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
