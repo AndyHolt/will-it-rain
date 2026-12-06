@@ -19,6 +19,7 @@ main = module_from_spec(_spec)
 _spec.loader.exec_module(main)
 
 PROJECT = "test-project"
+PROJECT_NUMBER = "123456789"
 REGION = "europe-west2"
 NAME = f"projects/{PROJECT}/locations/{REGION}/pipelineJobs/run-123"
 BUCKET = f"{PROJECT}-model-artefacts"
@@ -29,7 +30,11 @@ def entry(state="PIPELINE_STATE_SUCCEEDED"):
         "logName": f"projects/{PROJECT}/logs/aiplatform.googleapis.com%2Fpipeline_job_events",
         "resource": {
             "type": "aiplatform.googleapis.com/PipelineJob",
-            "labels": {"project_id": PROJECT, "location": REGION, "pipeline_job_id": "run-123"},
+            "labels": {
+                "resource_container": f"projects/{PROJECT_NUMBER}",
+                "location": REGION,
+                "pipeline_job_id": "run-123",
+            },
         },
         "jsonPayload": {"pipelineName": "will-it-rain-train", "state": state},
     }
@@ -279,7 +284,9 @@ def test_html_autoescapes_untrusted_vertex_and_summary_fields():
 
 
 def test_unrelated_or_malformed_delivery():
-    assert event_job_name(entry(), PROJECT, REGION) == NAME
+    # Vertex's PipelineJob log resource uses numeric resource_container,
+    # not project_id; reject a different project's events before Vertex GET.
+    assert event_job_name(entry(), PROJECT, PROJECT_NUMBER, REGION) == NAME
     for replacement in (
         {"logName": "wrong"},
         {"resource": {"labels": {}}},
@@ -288,7 +295,11 @@ def test_unrelated_or_malformed_delivery():
         bad = entry()
         bad.update(replacement)
         with pytest.raises(ValueError):
-            event_job_name(bad, PROJECT, REGION)
+            event_job_name(bad, PROJECT, PROJECT_NUMBER, REGION)
+    bad = entry()
+    bad["resource"]["labels"]["resource_container"] = "projects/987654321"
+    with pytest.raises(ValueError):
+        event_job_name(bad, PROJECT, PROJECT_NUMBER, REGION)
     with pytest.raises(ValueError):
         main.decode_event(
             CloudEvent({"type": "test", "source": "test"}, {"message": {"data": "???"}})
@@ -383,6 +394,7 @@ def test_transient_send_failure_surfaces_for_eventarc_retry(monkeypatch):
 
 def test_function_rejects_stale_event_before_send(monkeypatch):
     monkeypatch.setenv("PROJECT", PROJECT)
+    monkeypatch.setenv("PROJECT_NUMBER", PROJECT_NUMBER)
     monkeypatch.setenv("REGION", REGION)
     monkeypatch.setattr(main.aiplatform_v1, "PipelineServiceClient", lambda **kwargs: object())
     monkeypatch.setattr(main, "_get_job", lambda client, name: job("PIPELINE_STATE_FAILED"))

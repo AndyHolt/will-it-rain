@@ -14,7 +14,7 @@ resource "google_logging_project_sink" "pipeline_reports" {
   filter                 = <<-EOT
     logName="projects/${var.project_id}/logs/aiplatform.googleapis.com%2Fpipeline_job_events"
     resource.type="aiplatform.googleapis.com/PipelineJob"
-    resource.labels.project_id="${var.project_id}"
+    resource.labels.resource_container="projects/${data.google_project.function_project.number}"
     resource.labels.location="${var.region}"
     jsonPayload.pipelineName="will-it-rain-train"
     (jsonPayload.state="PIPELINE_STATE_SUCCEEDED"
@@ -107,6 +107,7 @@ resource "google_cloudfunctions2_function" "pipeline_reporter" {
     service_account_email = google_service_account.pipeline_reporter.email
     environment_variables = {
       PROJECT            = var.project_id
+      PROJECT_NUMBER     = data.google_project.function_project.number
       REGION             = var.region
       REPORT_SENDER      = var.report_sender
       NOTIFICATION_EMAIL = var.notification_email

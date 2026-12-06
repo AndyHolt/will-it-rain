@@ -120,7 +120,7 @@ def report_pipeline(event: CloudEvent) -> None:
     project = os.environ["PROJECT"]
     region = os.environ["REGION"]
     entry = decode_event(event)
-    name = event_job_name(entry, project, region)
+    name = event_job_name(entry, project, os.environ["PROJECT_NUMBER"], region)
     client = aiplatform_v1.PipelineServiceClient(
         client_options={"api_endpoint": f"{region}-aiplatform.googleapis.com"}
     )
