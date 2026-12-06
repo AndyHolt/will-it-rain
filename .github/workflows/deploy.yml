@@ -1,7 +1,7 @@
 name: deploy
 
 # Single deploy workflow on merge to main. Path-filtered: each component
-# (pipeline, backend, frontend, infra) only builds / deploys when its
+# (pipeline, backend, frontend, infra, functions) only builds / deploys when its
 # inputs changed. Auth is via the bootstrap WIF provider impersonating the
 # terraform SA — see infra/bootstrap/main.tf for the role set.
 
@@ -39,6 +39,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       infra: ${{ steps.filter.outputs.infra }}
       model_refresher: ${{ steps.filter.outputs.model_refresher }}
+      pipeline_reporter: ${{ steps.filter.outputs.pipeline_reporter }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -71,6 +72,10 @@ jobs:
               - 'config.env'
             model_refresher:
               - 'model_refresher/**'
+              - 'Makefile'
+              - 'config.env'
+            pipeline_reporter:
+              - 'pipeline_reporter/**'
               - 'Makefile'
               - 'config.env'
 
@@ -163,10 +168,29 @@ jobs:
         run: make upload-model-refresher-source
 
   # ---------------------------------------------------------------------------
+  # Stage the terminal-state reporter source before Terraform reads its object
+  # generation. A source-only change must also run apply to roll the function.
+  # ---------------------------------------------------------------------------
+  upload-pipeline-reporter-source:
+    needs: changes
+    if: needs.changes.outputs.pipeline_reporter == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/load-config
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Zip and upload pipeline-reporter source
+        run: make upload-pipeline-reporter-source
+
+  # ---------------------------------------------------------------------------
   # Apply infra. Needed when:
   #   - infra HCL changed (resource shape), or
   #   - pipeline changed (scheduler.tf reads the freshly-uploaded YAML), or
-  #   - model_refresher changed (model_refresh.tf reads the freshly-uploaded zip).
+  #   - model_refresher or pipeline_reporter changed (TF reads their freshly-uploaded zips).
   # Backend/frontend code changes don't change TF state (the backend image is
   # pinned to :latest in TF, deployed revisions come from the deploy jobs
   # below). The image builds are still gates: applying a service against a tag
@@ -178,14 +202,16 @@ jobs:
         changes,
         compile-and-upload-pipeline,
         upload-model-refresher-source,
+        upload-pipeline-reporter-source,
         build-pipeline-image,
         build-backend-image,
       ]
     if: |
       always() &&
-      (needs.changes.outputs.pipeline == 'true' || needs.changes.outputs.infra == 'true' || needs.changes.outputs.model_refresher == 'true') &&
+      (needs.changes.outputs.pipeline == 'true' || needs.changes.outputs.infra == 'true' || needs.changes.outputs.model_refresher == 'true' || needs.changes.outputs.pipeline_reporter == 'true') &&
       (needs.compile-and-upload-pipeline.result == 'success' || needs.compile-and-upload-pipeline.result == 'skipped') &&
       (needs.upload-model-refresher-source.result == 'success' || needs.upload-model-refresher-source.result == 'skipped') &&
+      (needs.upload-pipeline-reporter-source.result == 'success' || needs.upload-pipeline-reporter-source.result == 'skipped') &&
       (needs.build-pipeline-image.result == 'success' || needs.build-pipeline-image.result == 'skipped') &&
       (needs.build-backend-image.result == 'success' || needs.build-backend-image.result == 'skipped')
     runs-on: ubuntu-latest

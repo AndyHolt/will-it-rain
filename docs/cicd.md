@@ -15,12 +15,17 @@ Workflows under `.github/workflows/`:
 Each job is gated on the path filter for its component:
 
 1. `changes` — dorny/paths-filter → `pipeline` / `backend` / `frontend` /
-   `infra` / `model_refresher` booleans.
+   `infra` / `model_refresher` / `pipeline_reporter` booleans.
 2. `build-pipeline-image`, `build-backend-image` —
    `docker buildx … --push :latest`.
 3. `compile-and-upload-pipeline` — `make compile-pipeline` + `make upload-pipeline`.
-4. `terraform-apply` — runs when pipeline, infra **or** model_refresher changed.
-   Waits on the upload because `scheduler.tf` reads the GCS YAML at plan time.
+   The two function source jobs zip and upload `model_refresher/` and
+   `pipeline_reporter/` to fixed GCS paths when their inputs change.
+4. `terraform-apply` — runs when pipeline, infra, model_refresher **or**
+   pipeline_reporter changed. Waits on the uploads because `scheduler.tf`
+   reads the GCS YAML and the refresher function reads its zip generation at
+   plan time. The reporter zip is staged, but its Terraform function is not
+   yet declared; a follow-up will read its generation to roll the function.
    Backend and frontend code changes don't alter TF state, so they don't
    trigger apply.
 5. `backend-deploy` — `gcloud run services update` against the
