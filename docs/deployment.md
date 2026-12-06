@@ -252,7 +252,10 @@ ledger is created.
 
 On an approved live success, inspect a recent terminal log entry and confirm
 that the sink filter matches its `logName`, `pipelineName`, state and resource
-labels. Confirm the sink's `writerIdentity` has topic publisher access, the
+labels. Vertex PipelineJob logs identify the project with numeric
+`resource.labels.resource_container` (`projects/<project number>`), not
+`resource.labels.project_id`; the sink and reporter both check this value.
+Confirm the sink's `writerIdentity` has topic publisher access, the
 Pub/Sub subscription created by Eventarc receives the entry, and a successful
 Cloud Run request appears for `pipeline-reporter`. Use the real run ID to
 compare the email's UTC timestamps, metrics and baseline/promotion decision to

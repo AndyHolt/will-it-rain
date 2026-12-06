@@ -35,7 +35,7 @@ TEMPLATES = Environment(
 )
 
 
-def event_job_name(entry: dict, project: str, region: str) -> str:
+def event_job_name(entry: dict, project: str, project_number: str, region: str) -> str:
     """Reject unrelated or malformed log exports before making any API calls."""
     if not isinstance(entry, dict):
         raise ValueError("Invalid log entry")
@@ -49,7 +49,7 @@ def event_job_name(entry: dict, project: str, region: str) -> str:
     job_id = labels.get("pipeline_job_id")
     if (
         resource.get("type") != "aiplatform.googleapis.com/PipelineJob"
-        or labels.get("project_id") != project
+        or labels.get("resource_container") != f"projects/{project_number}"
         or labels.get("location") != region
         or payload.get("pipelineName") != "will-it-rain-train"
         or payload.get("state") not in STATES
