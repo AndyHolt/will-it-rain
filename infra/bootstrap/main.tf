@@ -90,6 +90,7 @@ locals {
     "roles/pubsub.admin",                    # model-promoted topic + IAM bindings on it
     "roles/resourcemanager.projectIamAdmin", # project IAM bindings for the SAs above
     "roles/run.admin",                       # Cloud Run service + revisions
+    "roles/secretmanager.admin",             # manage reporter secret + IAM in main; Terraform never creates key versions
     "roles/serviceusage.serviceUsageAdmin",  # enable APIs in infra/main/apis.tf
     "roles/storage.admin",                   # artefacts bucket + upload pipeline spec
   ]

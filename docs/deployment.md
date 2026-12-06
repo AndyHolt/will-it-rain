@@ -177,6 +177,54 @@ signals.
 This tests the function, event delivery, and backend rollout, but not the
 pipeline publisher or a genuine alias change.
 
+## Pipeline report email credential (preparatory)
+
+`infra/main/report_email_secret.tf` provisions the Secret Manager container
+`pipeline-report-resend-api-key` and enables the API. It **does not** create a
+version or deploy a reporter: pipeline-finished Cloud Monitoring emails stay
+unchanged. Terraform state contains only secret metadata, not the key. The
+Terraform SA needs the project-level `roles/secretmanager.admin` granted in
+`infra/bootstrap/main.tf` to create the container and later manage its IAM;
+this is privileged access, so restrict impersonation of that SA. Apply the
+bootstrap change **manually as an authorized human before the main apply**:
+
+```sh
+make tf-plan TF_MODULE=infra/bootstrap   # GCP-backed; review before apply
+make tf-apply TF_MODULE=infra/bootstrap  # manual, separately authorized
+make tf-plan                             # review container creation
+make tf-apply                            # separately authorized
+```
+
+Only after the container exists, a designated operator with permission to add
+versions should supply the first Resend API key. Use Secret Manager's console
+(Add new version) or, in an interactive Bash shell with tracing disabled,
+enter it without terminal echo and stream it to `gcloud` via stdin (not an
+argument, file, tfvars, CI secret or Terraform resource):
+
+```bash
+set +x
+set -a; . ./config.env; set +a
+read -rs -p 'Resend API key: ' RESEND_API_KEY; printf '\n'
+printf '%s' "$RESEND_API_KEY" | gcloud secrets versions add \
+  pipeline-report-resend-api-key --project="$PROJECT_ID" --data-file=-
+unset RESEND_API_KEY
+gcloud secrets versions list pipeline-report-resend-api-key \
+  --project="$PROJECT_ID" --format='table(name,state,createTime)'
+```
+
+Verify a version is **ENABLED** without reading its payload. Limit human
+access to the few operators who add/rotate versions; do not grant general
+users or the reporter runtime project-wide secret access. The PR 3 function
+will be granted access only to this secret. Create and verify a first version
+**before** PR 3's automated Terraform apply references it; a container alone
+cannot supply a runtime key. For rotation, add and verify a new version via
+the same secure path, then roll the reporter function to the intended version
+(when its version reference is defined in PR 3) so warm instances receive the
+new key. Verify mail delivery before disabling the previous version; do not
+assume that replacing a version in Secret Manager refreshes running instances.
+Deleting this container requires an intentional Terraform change because
+`prevent_destroy` guards it.
+
 ## Storage retention
 
 The train task writes a versioned `training_report` JSON artifact with split
