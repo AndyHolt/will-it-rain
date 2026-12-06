@@ -121,6 +121,7 @@ def evaluate_op(
     evaluation: Output[Artifact],
     metrics: Output[Metrics],
     report: Output[HTML],
+    evaluation_summary: Output[Artifact],
     challenger_chart: Output[ClassificationMetrics],
     persistence_chart: Output[ClassificationMetrics],
     precipitation_chart: Output[ClassificationMetrics],
@@ -137,8 +138,9 @@ def evaluate_op(
     import joblib
     import pandas as pd
 
-    from pipeline.components.evaluate import evaluate
+    from pipeline.components.evaluate import eligible_for_registration, evaluate
     from pipeline.components.evaluation_report import render_evaluation_report
+    from pipeline.components.evaluation_summary import save_evaluation_summary
     from pipeline.components.report_metrics import report_classification
     from will_it_rain_shared.champion import load_champion
     from will_it_rain_shared.predict import TrainedModel
@@ -160,6 +162,7 @@ def evaluate_op(
     )
     joblib.dump(result, evaluation.path)
     Path(report.path).write_text(render_evaluation_report(result), encoding="utf-8")
+    save_evaluation_summary(result, evaluation_summary.path)
 
     report_classification("challenger", result.challenger, metrics, challenger_chart)
     report_classification(
@@ -175,9 +178,8 @@ def evaluate_op(
     if result.champion is not None:
         report_classification("champion", result.champion, metrics, champion_chart)
 
-    # Persistence is the cheapest non-trivial baseline — a model that can't
-    # outperform "assume the next 4h is like the last 4h" isn't worth shipping.
-    return result.challenger.f1 >= result.baselines.persistence.f1
+    # The JSON and DAG gate must use the same registration policy.
+    return eligible_for_registration(result)
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
