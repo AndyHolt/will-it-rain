@@ -4,6 +4,7 @@ import json
 import re
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from cloudevents.http import CloudEvent
@@ -22,6 +23,9 @@ PROJECT = "test-project"
 PROJECT_NUMBER = "123456789"
 REGION = "europe-west2"
 NAME = f"projects/{PROJECT}/locations/{REGION}/pipelineJobs/run-123"
+NUMBERED_NAME = f"projects/{PROJECT_NUMBER}/locations/{REGION}/pipelineJobs/run-123"
+MODEL = f"projects/{PROJECT}/locations/{REGION}/models/42@2"
+NUMBERED_MODEL = f"projects/{PROJECT_NUMBER}/locations/{REGION}/models/42@2"
 BUCKET = f"{PROJECT}-model-artefacts"
 
 
@@ -63,7 +67,7 @@ def metric():
     }
 
 
-def summaries(eligible=True, promoted=None, champion=True):
+def summaries(eligible=True, promoted=None, champion=True, *, model_name=MODEL):
     data = {
         "training_report": {
             "schema_version": 1,
@@ -85,7 +89,7 @@ def summaries(eligible=True, promoted=None, champion=True):
         data["promotion_summary"] = {
             "schema_version": 1,
             "promoted": promoted,
-            "registered_model_resource_name": "projects/test-project/locations/europe-west2/models/42",
+            "registered_model_resource_name": model_name,
         }
     return {key: json.dumps(value).encode() for key, value in data.items()}
 
@@ -95,6 +99,7 @@ def rendered(job_data, summary_data):
         job_data,
         summary_data,
         project=PROJECT,
+        project_number=PROJECT_NUMBER,
         region=REGION,
         sender="reports@example.org",
         recipient="ops@example.org",
@@ -239,6 +244,18 @@ def test_inconsistent_success_is_an_error(change):
     change(data)
     with pytest.raises(ValueError):
         rendered(job(), data)
+
+
+@pytest.mark.parametrize(
+    "model_name",
+    [
+        NUMBERED_MODEL.replace(PROJECT_NUMBER, "987654321"),
+        NUMBERED_MODEL.replace(REGION, "us-east1"),
+    ],
+)
+def test_promotion_rejects_model_in_different_project_or_region(model_name):
+    with pytest.raises(ValueError, match="Unexpected registered model resource name"):
+        rendered(job(), summaries(promoted=True, model_name=model_name))
 
 
 def test_email_styles_use_inline_frontend_neutrals_and_failure_accent():
@@ -392,16 +409,71 @@ def test_transient_send_failure_surfaces_for_eventarc_retry(monkeypatch):
     assert calls == [{"idempotency_key": key}]
 
 
-def test_function_rejects_stale_event_before_send(monkeypatch):
+@pytest.fixture
+def reporter_env(monkeypatch):
     monkeypatch.setenv("PROJECT", PROJECT)
     monkeypatch.setenv("PROJECT_NUMBER", PROJECT_NUMBER)
     monkeypatch.setenv("REGION", REGION)
-    monkeypatch.setattr(main.aiplatform_v1, "PipelineServiceClient", lambda **kwargs: object())
-    monkeypatch.setattr(main, "_get_job", lambda client, name: job("PIPELINE_STATE_FAILED"))
-    monkeypatch.setattr(main, "send", lambda *args: pytest.fail("Unexpected send"))
-    event = CloudEvent(
+    monkeypatch.setenv("REPORT_SENDER", "reports@example.org")
+    monkeypatch.setenv("NOTIFICATION_EMAIL", "ops@example.org")
+    monkeypatch.setenv("RESEND_API_KEY", "dummy")
+
+
+def delivery():
+    return CloudEvent(
         {"type": "google.cloud.pubsub.topic.v1.messagePublished", "source": "test"},
         {"message": {"data": base64.b64encode(json.dumps(entry()).encode()).decode()}},
     )
-    with pytest.raises(ValueError, match="does not match"):
-        main.report_pipeline(event)
+
+
+def test_function_sends_same_report_for_project_number_and_id(monkeypatch, reporter_env):
+    vertex = Mock()
+    send = Mock()
+    fetch = Mock()
+    monkeypatch.setattr(main.aiplatform_v1, "PipelineServiceClient", lambda **kwargs: vertex)
+    monkeypatch.setattr(main.storage, "Client", Mock())
+    monkeypatch.setattr(main, "_fetch_summaries", fetch)
+    monkeypatch.setattr(main, "send", send)
+
+    for job_name, model_name in ((NUMBERED_NAME, NUMBERED_MODEL), (NAME, MODEL)):
+        vertex.get_pipeline_job.return_value = aiplatform_v1.PipelineJob(
+            name=job_name,
+            state=aiplatform_v1.PipelineState.PIPELINE_STATE_SUCCEEDED,
+            pipeline_spec={"pipelineInfo": {"name": "will-it-rain-train"}},
+        )
+        fetch.return_value = summaries(promoted=True, model_name=model_name)
+        main.report_pipeline(delivery())
+        vertex.get_pipeline_job.assert_called_with(name=NAME, timeout=20)
+
+    assert send.call_count == 2
+    assert send.call_args_list[0] == send.call_args_list[1]
+    params, key, _ = send.call_args.args
+    assert "Promoted (alias moved)" in params["text"]
+    assert MODEL in params["text"]
+    assert key == rendered(job(), summaries(promoted=True))[1]
+
+
+@pytest.mark.parametrize(
+    "vertex_name,state,mismatch",
+    [
+        (NUMBERED_NAME, "PIPELINE_STATE_FAILED", "state"),
+        (NUMBERED_NAME.replace(PROJECT_NUMBER, "987654321"), "PIPELINE_STATE_SUCCEEDED", "name"),
+        (NUMBERED_NAME.replace(REGION, "us-east1"), "PIPELINE_STATE_SUCCEEDED", "name"),
+        (NUMBERED_NAME.replace("run-123", "run-456"), "PIPELINE_STATE_SUCCEEDED", "name"),
+    ],
+)
+def test_function_rejects_mismatched_vertex_job_before_fetch(
+    monkeypatch, reporter_env, vertex_name, state, mismatch
+):
+    run = {**job(state), "name": vertex_name}
+    monkeypatch.setattr(main.aiplatform_v1, "PipelineServiceClient", Mock())
+    monkeypatch.setattr(main, "_get_job", Mock(return_value=run))
+    fetch = Mock()
+    send = Mock()
+    monkeypatch.setattr(main.storage, "Client", Mock())
+    monkeypatch.setattr(main, "_fetch_summaries", fetch)
+    monkeypatch.setattr(main, "send", send)
+    with pytest.raises(ValueError, match=f"Vertex job {mismatch} does not match"):
+        main.report_pipeline(delivery())
+    fetch.assert_not_called()
+    send.assert_not_called()

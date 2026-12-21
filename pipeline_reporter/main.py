@@ -21,7 +21,7 @@ from google.protobuf.json_format import MessageToDict
 from resend.exceptions import ResendError
 from resend.http_client_requests import RequestsClient
 
-from report import MAX_SUMMARY_BYTES, event_job_name, render
+from report import MAX_SUMMARY_BYTES, event_job_name, normalize_resource_project, render
 
 logger = logging.getLogger(__name__)
 OUTPUT_TASKS = {
@@ -118,16 +118,25 @@ def send(params: dict, key: str, api_key: str) -> None:
 @functions_framework.cloud_event
 def report_pipeline(event: CloudEvent) -> None:
     project = os.environ["PROJECT"]
+    project_number = os.environ["PROJECT_NUMBER"]
     region = os.environ["REGION"]
     entry = decode_event(event)
-    name = event_job_name(entry, project, os.environ["PROJECT_NUMBER"], region)
+    name = event_job_name(entry, project, project_number, region)
     client = aiplatform_v1.PipelineServiceClient(
         client_options={"api_endpoint": f"{region}-aiplatform.googleapis.com"}
     )
     job = _get_job(client, name)
-    if job["name"] != name or job["state"] != entry["jsonPayload"]["state"]:
-        raise ValueError("Vertex job does not match terminal event")
+    vertex_name = job["name"]
+    if (
+        not isinstance(vertex_name, str)
+        or normalize_resource_project(vertex_name, project, project_number) != name
+    ):
+        raise ValueError("Vertex job name does not match terminal event")
     # A stale terminal event must not send a second, differently-stated report.
+    if job["state"] != entry["jsonPayload"]["state"]:
+        raise ValueError("Vertex job state does not match terminal event")
+    # Keep the project-ID form used to derive the report's idempotency key.
+    job["name"] = name
     summaries = (
         _fetch_summaries(job, f"{project}-model-artefacts", storage.Client(project=project))
         if job["state"] == "PIPELINE_STATE_SUCCEEDED"
@@ -137,6 +146,7 @@ def report_pipeline(event: CloudEvent) -> None:
         job,
         summaries,
         project=project,
+        project_number=project_number,
         region=region,
         sender=os.environ["REPORT_SENDER"],
         recipient=os.environ["NOTIFICATION_EMAIL"],
