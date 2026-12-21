@@ -1,0 +1,82 @@
+version: 2
+
+# These groups apply only to scheduled version updates. Major updates and
+# security fixes stay in separate PRs.
+updates:
+  # All Python workspace members share the root uv.lock.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      python-minors:
+        patterns: ["*"]
+        update-types: [minor]
+
+  # Dependabot uses the npm ecosystem for pnpm.
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      frontend-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      frontend-minors:
+        patterns: ["*"]
+        update-types: [minor]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      go-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      go-minors:
+        patterns: ["*"]
+        update-types: [minor]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      actions-minors:
+        patterns: ["*"]
+        update-types: [minor]
+
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /pipeline
+    schedule:
+      interval: monthly
+    groups:
+      docker-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      docker-minors:
+        patterns: ["*"]
+        update-types: [minor]
+
+  - package-ecosystem: terraform
+    directories:
+      - /infra/bootstrap
+      - /infra/main
+    schedule:
+      interval: monthly
+    groups:
+      terraform-patches:
+        patterns: ["*"]
+        update-types: [patch]
+      terraform-minors:
+        patterns: ["*"]
+        update-types: [minor]
