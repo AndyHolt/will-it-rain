@@ -11,6 +11,7 @@ from pathlib import Path
 from report import render
 
 PROJECT = "preview-project"
+PROJECT_NUMBER = "123456789"
 REGION = "europe-west2"
 DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "docs" / "pipeline-report-examples"
 
@@ -109,6 +110,7 @@ def build_previews() -> dict[str, str]:
             run,
             artifacts,
             project=PROJECT,
+            project_number=PROJECT_NUMBER,
             region=REGION,
             sender="reports@example.invalid",
             recipient="ops@example.invalid",

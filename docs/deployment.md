@@ -241,9 +241,13 @@ and Terraform tracks the object generation. The sink exports only terminal
 unique writer identity can publish only to that topic. Eventarc invokes the
 gen-2 `pipeline-reporter` function. The runtime SA can read Vertex jobs, read
 the run-artifacts bucket, receive/invoke events, and access only the reporter
-secret. The function checks the project/region/job name and reads JSON summaries
-only from the same run on success; failed and cancelled jobs need no artifacts.
-It renders text and HTML with a run link, not the Vertex HTML artifact. The
+secret. The function checks the project, region and job name, and reads JSON
+summaries only from the same run on success; failed and cancelled jobs need no
+artifacts. Vertex can return the numeric project number in job and model
+resource names even when the request uses the project ID. The reporter accepts
+both forms for the configured project and uses the project ID in the job name
+that determines the Resend idempotency key. It renders text and HTML with a run
+link, not the Vertex HTML artifact. The
 Monitoring terminal-state policy remains enabled: **expect two messages per
 terminal run** until each replacement path has been verified. No delivery
 ledger is created.

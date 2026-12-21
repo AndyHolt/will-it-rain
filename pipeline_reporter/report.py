@@ -60,6 +60,14 @@ def event_job_name(entry: dict, project: str, project_number: str, region: str) 
     return f"projects/{project}/locations/{region}/pipelineJobs/{job_id}"
 
 
+def normalize_resource_project(name: str, project: str, project_number: str) -> str:
+    """Map Vertex's numeric project prefix to the configured project ID."""
+    prefix = f"projects/{project_number}/"
+    if name.startswith(prefix):
+        return f"projects/{project}/{name.removeprefix(prefix)}"
+    return name
+
+
 def _time(value: str | None) -> datetime | None:
     if not value:
         return None
@@ -204,7 +212,7 @@ def _job_rows(job: dict, project: str, region: str) -> tuple[str, str, str, list
 
 
 def _promotion_rows(
-    summaries: dict[str, bytes], evaluation: dict, project: str, region: str
+    summaries: dict[str, bytes], evaluation: dict, project: str, project_number: str, region: str
 ) -> list[tuple[str, str]]:
     eligible = evaluation.get("registration_eligible")
     if type(eligible) is not bool:
@@ -217,12 +225,11 @@ def _promotion_rows(
         raise ValueError("Eligible run lacks promotion decision")
     promotion = _summary(summaries["promotion_summary"], "promotion")
     model = promotion.get("registered_model_resource_name")
-    if (
-        type(promotion.get("promoted")) is not bool
-        or not isinstance(model, str)
-        or not model.startswith(f"projects/{project}/locations/{region}/models/")
-    ):
+    if type(promotion.get("promoted")) is not bool or not isinstance(model, str):
         raise ValueError("Invalid promotion decision")
+    model = normalize_resource_project(model, project, project_number)
+    if not model.startswith(f"projects/{project}/locations/{region}/models/"):
+        raise ValueError("Unexpected registered model resource name")
     outcome = "Promoted (alias moved)" if promotion["promoted"] else "Registered, not promoted"
     return [("Registered model", model), ("Outcome", outcome)]
 
@@ -234,12 +241,14 @@ class SuccessSections:
     metrics: list[EvaluationRow]
 
 
-def _success_sections(summaries: dict[str, bytes], project: str, region: str) -> SuccessSections:
+def _success_sections(
+    summaries: dict[str, bytes], project: str, project_number: str, region: str
+) -> SuccessSections:
     if "training_report" not in summaries or "evaluation_summary" not in summaries:
         raise ValueError("Successful run lacks required summaries")
     train = _summary(summaries["training_report"], "training")
     evaluation = _summary(summaries["evaluation_summary"], "evaluation")
-    decision = _promotion_rows(summaries, evaluation, project, region)
+    decision = _promotion_rows(summaries, evaluation, project, project_number, region)
     split = train.get("split_rows")
     window = evaluation.get("test_window")
     if not isinstance(split, dict) or not isinstance(window, dict):
@@ -301,6 +310,7 @@ def render(
     summaries: dict[str, bytes],
     *,
     project: str,
+    project_number: str,
     region: str,
     sender: str,
     recipient: str,
@@ -309,7 +319,7 @@ def render(
     job_id, url, name, job_rows = _job_rows(job, project, region)
     state = job["state"]
     success = (
-        _success_sections(summaries, project, region)
+        _success_sections(summaries, project, project_number, region)
         if state == "PIPELINE_STATE_SUCCEEDED"
         else None
     )
