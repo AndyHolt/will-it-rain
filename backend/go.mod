@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/dmitryikh/leaves v0.0.0-20230708180554-25d19a787328
-	github.com/google/flatbuffers v25.12.19+incompatible
+	github.com/google/flatbuffers v26.12.11+incompatible
 	golang.org/x/oauth2 v0.38.0
 )
 
