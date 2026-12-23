@@ -4,7 +4,7 @@ terraform {
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 7.0"
+      version = "~> 8.12"
     }
     # Firebase resources (project enrolment, Hosting site) are only available
     # in the beta provider.
