@@ -33,7 +33,7 @@ jobs:
       TF_VAR_report_sender: ${{ secrets.REPORT_SENDER }}
       TF_VAR_report_resend_secret_version: ${{ vars.REPORT_RESEND_SECRET_VERSION || '1' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # project_id / region / hosting_site_id have no defaults in the module;
       # they come from config.env, as TF_VAR_*.
       - uses: ./.github/actions/load-config
