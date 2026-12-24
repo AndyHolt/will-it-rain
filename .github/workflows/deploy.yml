@@ -1,16 +1,17 @@
 name: deploy
 
-# Single deploy workflow on merge to main. Path-filtered: each component
-# (pipeline, backend, frontend, infra, functions) only builds / deploys when its
-# inputs changed. Auth is via the bootstrap WIF provider impersonating the
-# terraform SA — see infra/bootstrap/main.tf for the role set.
+# Pushes to main deploy only affected components. A manual run on main
+# deploys all components. Auth is via the bootstrap WIF provider impersonating
+# the terraform SA — see infra/bootstrap/main.tf for the role set.
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: deploy-main
+  # Dispatches on other refs must not replace a pending deploy of main.
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy-main' || format('deploy-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
 permissions:
@@ -27,22 +28,24 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Determine which components changed in this push. Each downstream job gates
-  # on the corresponding output. Shared library + workspace lockfile changes
-  # bust the pipeline image, which is the only image they are baked into.
+  # Select all components on a manual run, otherwise use the push's path
+  # filters. Each downstream job gates on the corresponding output.
   # ---------------------------------------------------------------------------
   changes:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      pipeline: ${{ steps.filter.outputs.pipeline }}
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
-      infra: ${{ steps.filter.outputs.infra }}
-      model_refresher: ${{ steps.filter.outputs.model_refresher }}
-      pipeline_reporter: ${{ steps.filter.outputs.pipeline_reporter }}
+      pipeline: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.pipeline }}
+      backend: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.backend }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.frontend }}
+      infra: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.infra }}
+      model_refresher: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.model_refresher }}
+      pipeline_reporter: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.filter.outputs.pipeline_reporter }}
     steps:
       - uses: actions/checkout@v7
+        if: github.event_name == 'push'
       - uses: dorny/paths-filter@v4
+        if: github.event_name == 'push'
         id: filter
         with:
           # config.env is in every filter: it names the project everything
