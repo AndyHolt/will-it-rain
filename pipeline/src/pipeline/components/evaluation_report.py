@@ -4,10 +4,10 @@ from html import escape
 from io import StringIO
 from typing import NamedTuple
 
+import seaborn as sns
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 from matplotlib import rc_context
 from matplotlib.figure import Figure
-import seaborn as sns
 
 from pipeline.components.evaluate import EvalMetrics, EvaluationResult
 
@@ -57,7 +57,7 @@ def _rows(result: EvaluationResult) -> list[EvaluationRow]:
     ]
 
 
-def _format(value: float | int | None, *, count: bool = False) -> str:
+def _format(value: float | None, *, count: bool = False) -> str:
     if value is None:
         return "N/A"
     if count:

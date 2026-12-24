@@ -7,10 +7,9 @@ in the unwrapped functions in this same package.
 """
 
 from kfp import dsl
-from kfp.dsl import Artifact, ClassificationMetrics, Dataset, HTML, Input, Metrics, Model, Output
+from kfp.dsl import HTML, Artifact, ClassificationMetrics, Dataset, Input, Metrics, Model, Output
 
 from will_it_rain_shared.gcp import IMAGE_REPO
-
 
 # Tag is set at submit time by the schedule resource — this is a placeholder.
 # The import above runs at compile time only: KFP captures component function
@@ -26,9 +25,9 @@ PIPELINE_IMAGE = f"{IMAGE_REPO}/pipeline:latest"
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)
 def resolve_cutoff_op() -> str:
     """Fix one exclusive UTC cutoff for all tasks (including their retries)."""
-    from datetime import datetime, timezone
+    from datetime import UTC, datetime
 
-    return datetime.now(timezone.utc).date().isoformat() + "T00:00:00Z"
+    return datetime.now(UTC).date().isoformat() + "T00:00:00Z"
 
 
 @dsl.component(base_image=PIPELINE_IMAGE, install_kfp_package=False)

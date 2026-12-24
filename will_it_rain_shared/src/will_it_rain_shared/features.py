@@ -145,7 +145,8 @@ _BUILDERS: dict[FeatureSchema, FeatureBuilder] = {
 def validated_schema_version(schema_version: object) -> int:
     """Validate a persisted ID against the registered builders, without coercion."""
     if not isinstance(schema_version, int) or isinstance(schema_version, bool):
-        raise ValueError(f"Unsupported feature schema version: {schema_version!r}.")
+        # Pydantic wraps ValueError as a field error but propagates TypeError.
+        raise ValueError(f"Unsupported feature schema version: {schema_version!r}.")  # noqa: TRY004
     try:
         schema = FeatureSchema(schema_version)
         _BUILDERS[schema]

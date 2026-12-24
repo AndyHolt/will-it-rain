@@ -7,8 +7,10 @@ silently break predictions; that's the same hazard `features.py` and
 """
 
 from dataclasses import dataclass
+from typing import cast
 
 import lightgbm as lgb
+import numpy as np
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, field_validator
 from sklearn.isotonic import IsotonicRegression
@@ -85,7 +87,8 @@ def predict_from_model(
         raise ValueError("Bundle feature_cols do not match its schema's ordered feature columns.")
     row = features.loc[[anchor_utc], model.feature_cols]
 
-    raw = float(model.model.predict_proba(row)[:, 1][0])
+    probabilities = cast(np.ndarray, model.model.predict_proba(row))
+    raw = float(probabilities[0, 1])
     calibrated = float(model.calibrator.transform([raw])[0])
     return Prediction(
         anchor_utc=anchor_utc,

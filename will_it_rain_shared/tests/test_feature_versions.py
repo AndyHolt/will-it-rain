@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import lightgbm as lgb
 import numpy as np
@@ -117,6 +118,12 @@ def test_rejects_unknown_schema_and_invalid_variables():
         )
 
 
+@pytest.mark.parametrize("schema_version", [True, "1", 1.0])
+def test_bundle_does_not_coerce_schema_version(schema_version):
+    with pytest.raises(ValidationError, match="Unsupported feature schema version"):
+        TrainedModel.model_validate({"schema_version": schema_version})
+
+
 def test_v1_bundle_without_discriminator_predicts_unchanged():
     forecast = _forecast()
     trimmed = forecast.drop(columns="ecmwf_ifs__showers")
@@ -139,7 +146,8 @@ def test_v1_bundle_without_discriminator_predicts_unchanged():
     )
     anchor = forecast.index[3]
     prediction = predict_from_model(bundle, forecast, anchor)
-    expected_raw = float(classifier.predict_proba(features.loc[[anchor]])[:, 1][0])
+    probabilities = cast(np.ndarray, classifier.predict_proba(features.loc[[anchor]]))
+    expected_raw = float(probabilities[0, 1])
     assert bundle.schema_version == FeatureSchema.ROW_SHIFTED_ANCHOR_LAGS
     assert prediction.raw_prob == pytest.approx(expected_raw)
     assert prediction.calibrated_prob == pytest.approx(calibrator.transform([expected_raw])[0])

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import joblib
 import lightgbm as lgb
@@ -35,9 +36,9 @@ def training_summary(prepared: PreparedData, trained_model: TrainedModel) -> dic
     return {
         "schema_version": 1,
         "split_rows": {
-            "train": int(len(prepared.train)),
-            "val": int(len(prepared.val)),
-            "test": int(len(prepared.test)),
+            "train": len(prepared.train),
+            "val": len(prepared.val),
+            "test": len(prepared.test),
         },
         "best_iteration": int(best_iteration) if best_iteration is not None else None,
         "threshold": float(trained_model.threshold),
@@ -89,11 +90,14 @@ def train(
     model.fit(
         X_train,
         y_train,
-        eval_set=[(X_val, y_val)],
+        eval_X=X_val,
+        eval_y=y_val,
         callbacks=[lgb.early_stopping(stopping_rounds=early_stopping_rounds, verbose=False)],
     )
 
-    val_probs_raw = model.predict_proba(X_val)[:, 1]
+    # Binary predict_proba with default flags returns a dense array.
+    probabilities = cast(np.ndarray, model.predict_proba(X_val))
+    val_probs_raw = probabilities[:, 1]
     calibrator = IsotonicRegression(out_of_bounds="clip")
     calibrator.fit(val_probs_raw, y_val)
     val_probs = calibrator.transform(val_probs_raw)

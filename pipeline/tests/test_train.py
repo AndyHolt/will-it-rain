@@ -1,4 +1,5 @@
 import json
+from typing import cast
 
 import lightgbm as lgb
 import numpy as np
@@ -160,7 +161,8 @@ def test_native_model_scores_identically_to_the_bundle(serving_dir, trained_mode
     rows = _prepared_data().test[FEATURE_COLS]
     assert rows["ecmwf_ifs__temperature_2m"].isna().any()
 
-    expected = trained_model.model.predict_proba(rows)[:, 1]
+    probabilities = cast(np.ndarray, trained_model.model.predict_proba(rows))
+    expected = probabilities[:, 1]
     # `Booster.predict` is typed as a union covering sparse and list returns.
     np.testing.assert_allclose(np.asarray(booster.predict(rows)), expected, rtol=0, atol=1e-12)
 

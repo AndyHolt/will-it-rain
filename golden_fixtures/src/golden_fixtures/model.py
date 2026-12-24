@@ -1,6 +1,6 @@
 """Train the fixture model locally, from public data, with no GCP involved."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from pipeline.components.fetch_forecast import fetch_forecast
@@ -16,7 +16,7 @@ from will_it_rain_shared.predict import TrainedModel
 TRAINING_START = date(2024, 1, 1)
 TRAINING_END = date(2024, 12, 31)
 # Include the cutoff-stamped end-hour total; never use the cutoff as an anchor.
-TRAINING_CUTOFF = datetime(2025, 1, 1, tzinfo=timezone.utc)
+TRAINING_CUTOFF = datetime(2025, 1, 1, tzinfo=UTC)
 
 
 def train_serving_artefacts(

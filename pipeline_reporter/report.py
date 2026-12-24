@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from urllib.parse import quote
@@ -35,17 +35,22 @@ TEMPLATES = Environment(
 )
 
 
-def event_job_name(entry: dict, project: str, project_number: str, region: str) -> str:
+def event_job_name(entry: object, project: str, project_number: str, region: str) -> str:
     """Reject unrelated or malformed log exports before making any API calls."""
     if not isinstance(entry, dict):
-        raise ValueError("Invalid log entry")
+        # Non-object JSON is a malformed log entry, not a caller type error.
+        raise ValueError("Invalid log entry")  # noqa: TRY004
+    entry = cast(dict, entry)
     if entry.get("logName") != f"projects/{project}{LOG_SUFFIX}":
         raise ValueError("Unexpected log name")
-    resource = entry.get("resource", {})
-    labels = resource.get("labels", {}) if isinstance(resource, dict) else {}
-    payload = entry.get("jsonPayload", {})
+    # A wrong-shaped section makes the log entry invalid, just like a missing one.
+    resource = entry.get("resource")
+    if not isinstance(resource, dict):
+        raise ValueError("Invalid log resource")  # noqa: TRY004
+    labels = resource.get("labels")
+    payload = entry.get("jsonPayload")
     if not isinstance(labels, dict) or not isinstance(payload, dict):
-        raise ValueError("Invalid log resource or payload")
+        raise ValueError("Invalid log labels or payload")  # noqa: TRY004
     job_id = labels.get("pipeline_job_id")
     if (
         resource.get("type") != "aiplatform.googleapis.com/PipelineJob"
@@ -71,10 +76,10 @@ def normalize_resource_project(name: str, project: str, project_number: str) -> 
 def _time(value: str | None) -> datetime | None:
     if not value:
         return None
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
         raise ValueError("Timestamp lacks timezone")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _utc(value: str | None) -> str:
@@ -119,8 +124,9 @@ def _summary(raw: bytes, kind: str) -> dict:
 
 
 def _number(value: object) -> str:
+    # JSON booleans are invalid metrics even though Python's bool subclasses int.
     if isinstance(value, bool) or not isinstance(value, (float, int)):
-        raise ValueError("Invalid report metric")
+        raise ValueError("Invalid report metric")  # noqa: TRY004
     return f"{value:.3f}"
 
 
@@ -168,7 +174,8 @@ def _metric(name: str, data: object) -> EvaluationRow:
     if data is None and name == "Champion":
         return EvaluationRow(name, "N/A", "N/A", "N/A", "N/A", "N/A", None)
     if not isinstance(data, dict):
-        raise ValueError(f"Missing {name} metrics")
+        # Required metrics are malformed whether absent or the wrong JSON type.
+        raise ValueError(f"Missing or invalid {name} metrics")  # noqa: TRY004
     fields = cast(dict[str, object], data)
     return EvaluationRow(
         model=name,
@@ -252,7 +259,8 @@ def _success_sections(
     split = train.get("split_rows")
     window = evaluation.get("test_window")
     if not isinstance(split, dict) or not isinstance(window, dict):
-        raise ValueError("Missing training split or test window")
+        # A successful run's summaries must describe both sections as JSON objects.
+        raise ValueError("Missing or invalid training split or test window")  # noqa: TRY004
     training: list[tuple[str, str]] = [
         (f"{label} rows", str(_count(split[key])))
         for label, key in (("Train", "train"), ("Validation", "val"), ("Test", "test"))
@@ -280,7 +288,8 @@ def _success_sections(
     )
     baselines = evaluation.get("baselines")
     if not isinstance(baselines, dict):
-        raise ValueError("Missing baselines")
+        # Baseline metrics are required even when they rule out registration.
+        raise ValueError("Missing or invalid baselines")  # noqa: TRY004
     metrics = [
         _metric("Persistence baseline", baselines.get("persistence")),
         _metric("Precipitation baseline", baselines.get("precipitation_threshold")),

@@ -27,7 +27,7 @@ import base64
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import functions_framework
 from cloudevents.http import CloudEvent
@@ -88,7 +88,7 @@ def refresh_backend(event: CloudEvent) -> None:
     client = run_v2.ServicesClient()
     # One timestamp for every service, so a promotion is legible as one event
     # across them rather than as a spread of near-identical times.
-    now = datetime.now(tz=timezone.utc).isoformat()
+    now = datetime.now(tz=UTC).isoformat()
 
     failed: list[str] = []
     for service in BACKEND_SERVICES:

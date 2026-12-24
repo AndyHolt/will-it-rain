@@ -1,6 +1,7 @@
 """Evaluate the challenger against baselines and (when available) the champion."""
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -182,7 +183,8 @@ def _score_model(test_df: pd.DataFrame, trained_model: TrainedModel) -> EvalMetr
     _score_model_columns(test_df, trained_model)
     X = test_df[trained_model.feature_cols]
     y_true = test_df["will_rain"].astype(int).to_numpy()
-    raw = trained_model.model.predict_proba(X)[:, 1]
+    probabilities = cast(np.ndarray, trained_model.model.predict_proba(X))
+    raw = probabilities[:, 1]
     calibrated = trained_model.calibrator.transform(raw)
     y_pred = calibrated >= trained_model.threshold
     return _metrics(y_true, y_pred, calibrated)

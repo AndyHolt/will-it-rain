@@ -1,26 +1,26 @@
 """HTML report covers the same evaluation, including absent/undefined scores."""
 
+import json
 from dataclasses import replace
 from html.parser import HTMLParser
-import json
 from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
 import pytest
+import seaborn as sns
 import yaml
 from kfp import compiler
-from matplotlib import rcParams
-import seaborn as sns
 from kfp.dsl import ClassificationMetrics, Metrics
+from matplotlib import rcParams
 
+from pipeline.components import evaluation_report
 from pipeline.components.evaluate import (
     BaselineMetrics,
     EvaluationResult,
     _metrics,
     eligible_for_registration,
 )
-from pipeline.components import evaluation_report
 from pipeline.components.evaluation_report import EvaluationRow, _rows, render_evaluation_report
 from pipeline.components.evaluation_summary import save_evaluation_summary
 from pipeline.components.report_metrics import report_classification
