@@ -8,14 +8,25 @@ Workflows under `.github/workflows/`:
 | `pytest.yml`         | PR + push to main           | `uv run pytest` across the workspace |
 | `go.yml`             | PR + push touching `backend/**` or `Makefile` | `make go-test` |
 | `terraform-plan.yml` | PR touching `infra/main/**` or `config.env` | `terraform plan`, no apply |
-| `deploy.yml`         | push to main                | path-filtered build + apply + deploy |
+| `deploy.yml`         | push to main or manual run on main | path-filtered deploy on push; full deploy on manual run |
 
 ## `deploy.yml`
 
-Each job is gated on the path filter for its component:
+To deploy all components from the latest `main`, for example after cancelling
+several deploy runs, use **Actions → deploy → Run workflow** and select `main`,
+or run:
 
-1. `changes` — dorny/paths-filter → `pipeline` / `backend` / `frontend` /
-   `infra` / `model_refresher` / `pipeline_reporter` booleans.
+```sh
+gh workflow run deploy.yml --ref main
+```
+
+The manual run bypasses path filtering. It applies `infra/main`, not
+`infra/bootstrap`, and does not trigger a training run. Pushes to `main` still
+use path filtering. Both modes use the same deploy jobs and concurrency group.
+
+1. `changes` — selects all components for a manual run, or uses
+   dorny/paths-filter on a push to set the `pipeline` / `backend` / `frontend` /
+   `infra` / `model_refresher` / `pipeline_reporter` outputs.
 2. `build-pipeline-image`, `build-backend-image` —
    `docker buildx … --push :latest`.
 3. `compile-and-upload-pipeline` — `make compile-pipeline` + `make upload-pipeline`.
