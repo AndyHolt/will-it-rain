@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import lightgbm as lgb
 import numpy as np
@@ -145,7 +146,8 @@ def test_v1_bundle_without_discriminator_predicts_unchanged():
     )
     anchor = forecast.index[3]
     prediction = predict_from_model(bundle, forecast, anchor)
-    expected_raw = float(classifier.predict_proba(features.loc[[anchor]])[:, 1][0])
+    probabilities = cast(np.ndarray, classifier.predict_proba(features.loc[[anchor]]))
+    expected_raw = float(probabilities[0, 1])
     assert bundle.schema_version == FeatureSchema.ROW_SHIFTED_ANCHOR_LAGS
     assert prediction.raw_prob == pytest.approx(expected_raw)
     assert prediction.calibrated_prob == pytest.approx(calibrator.transform([expected_raw])[0])

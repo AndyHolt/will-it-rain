@@ -116,9 +116,10 @@ def pick_fixture_anchor(forecast: pd.DataFrame) -> tuple[pd.Timestamp, pd.Timest
     same reason ``read_forecast`` states the column mapping: it is the oracle
     ``features.PickAnchor`` on the Go side is checked against.
     """
-    now_utc = forecast.index[PAST_HOURS] + pd.Timedelta(minutes=30)
-    candidates = forecast.index[forecast.index <= now_utc.floor("h")]
-    if len(candidates) == 0:
+    timestamps = forecast.index.to_series()
+    now_utc = timestamps.iloc[PAST_HOURS] + pd.Timedelta(minutes=30)
+    candidates = timestamps[timestamps <= now_utc.floor("h")]
+    if candidates.empty:
         raise RuntimeError(f"Captured forecast has no rows at or before {now_utc}.")
     return now_utc, candidates.max()
 

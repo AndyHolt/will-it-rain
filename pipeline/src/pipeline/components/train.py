@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import joblib
 import lightgbm as lgb
@@ -94,7 +95,9 @@ def train(
         callbacks=[lgb.early_stopping(stopping_rounds=early_stopping_rounds, verbose=False)],
     )
 
-    val_probs_raw = model.predict_proba(X_val)[:, 1]
+    # Binary predict_proba with default flags returns a dense array.
+    probabilities = cast(np.ndarray, model.predict_proba(X_val))
+    val_probs_raw = probabilities[:, 1]
     calibrator = IsotonicRegression(out_of_bounds="clip")
     calibrator.fit(val_probs_raw, y_val)
     val_probs = calibrator.transform(val_probs_raw)

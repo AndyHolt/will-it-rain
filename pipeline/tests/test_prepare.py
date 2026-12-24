@@ -53,10 +53,16 @@ def test_shared_anchors_fixed_boundaries_and_cutoff():
     eligible = forecast.index.intersection(build_labels(observations).index)
     eligible = eligible[eligible + pd.Timedelta(hours=4) <= pd.Timestamp(CUTOFF)]
     train_end, val_end = int(len(eligible) * 0.6), int(len(eligible) * 0.8)
-    assert prepared.train.index.max() + pd.Timedelta(hours=4) <= eligible[train_end]
-    assert prepared.val.index.max() + pd.Timedelta(hours=4) <= eligible[val_end]
+    latest_train_anchor = prepared.train.index.max()
+    assert isinstance(latest_train_anchor, pd.Timestamp)
+    assert latest_train_anchor + pd.Timedelta(hours=4) <= eligible[train_end]
+    latest_val_anchor = prepared.val.index.max()
+    assert isinstance(latest_val_anchor, pd.Timestamp)
+    assert latest_val_anchor + pd.Timedelta(hours=4) <= eligible[val_end]
     assert prepared.test.index.equals(eligible[val_end:])
-    assert prepared.test.index.max() + pd.Timedelta(hours=4) == pd.Timestamp(CUTOFF)
+    latest_test_anchor = prepared.test.index.max()
+    assert isinstance(latest_test_anchor, pd.Timestamp)
+    assert latest_test_anchor + pd.Timedelta(hours=4) == pd.Timestamp(CUTOFF)
     assert missing not in prepared.train.index
     assert hole not in prepared.train.index
     assert pd.isna(prepared.train.loc[forecast.index[19], "ukmo__temperature_2m__lead1h"])
