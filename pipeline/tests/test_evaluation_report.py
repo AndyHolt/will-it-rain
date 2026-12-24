@@ -291,10 +291,11 @@ def test_confusion_matrix_percentages_use_each_actual_class_not_total_rows():
 
 
 def test_seaborn_palette_is_shared_by_charts_without_changing_global_style():
-    original = {key: rcParams[key] for key in ("axes.grid", "axes.facecolor", "font.size")}
+    style_keys = ("axes.grid", "axes.facecolor", "font.size")
+    original = {key: rcParams[key] for key in style_keys}
     html = render_evaluation_report(_evaluation())
 
-    assert {key: rcParams[key] for key in original} == original
+    assert {key: rcParams[key] for key in style_keys} == original
     palette = sns.color_palette("colorblind").as_hex()
     assert html.count(palette[0]) >= 2  # challenger bar and ROC curve
     assert html.count(palette[3]) >= 2  # champion bar and ROC curve
