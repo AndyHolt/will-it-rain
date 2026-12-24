@@ -29,5 +29,6 @@ src = [
     ".",
     "golden_fixtures/src",
     "pipeline/src",
+    "pipeline_reporter",
     "will_it_rain_shared/src",
 ]

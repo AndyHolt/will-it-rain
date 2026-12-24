@@ -1,7 +1,7 @@
 """The alias result and JSON report come from the same promote invocation."""
 
-from dataclasses import replace
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import joblib

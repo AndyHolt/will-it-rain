@@ -1,9 +1,8 @@
 """Offline head-to-head scoring on one raw forecast artifact and shared labels."""
 
+import json
 from typing import cast
 from zoneinfo import ZoneInfo
-
-import json
 
 import joblib
 import lightgbm as lgb

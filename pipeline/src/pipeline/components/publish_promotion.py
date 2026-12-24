@@ -10,7 +10,7 @@ short-circuit duplicate Pub/Sub deliveries.
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from google.cloud import pubsub_v1
 
@@ -36,7 +36,7 @@ def publish_promotion(
         "model_display_name": model_display_name,
         "version_id": version_id,
         "resource_name": resource_name,
-        "promoted_at": datetime.now(tz=timezone.utc).isoformat(),
+        "promoted_at": datetime.now(tz=UTC).isoformat(),
     }
     future = publisher.publish(topic_path, json.dumps(payload).encode("utf-8"))
     return future.result()

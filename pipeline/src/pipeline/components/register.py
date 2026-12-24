@@ -1,6 +1,6 @@
 """Upload the trained bundle to GCS and register it in the Vertex Model Registry."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from google.cloud import aiplatform, storage
@@ -69,7 +69,7 @@ def register(
     # is a joblib dump, hence `.joblib`.
     bundle_path = Path(bundle_path)
     serving_dir = Path(serving_dir)
-    timestamp = datetime.now(tz=timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%SZ")
     prefix = f"models/{timestamp}"
     artifact_uri = f"gs://{artefacts_bucket}/{prefix}"
 

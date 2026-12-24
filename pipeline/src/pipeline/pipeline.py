@@ -89,10 +89,9 @@ def will_it_rain_pipeline(
     # (which baseline must be beaten) is owned by the component, not the DAG.
     # `== True` is deliberate: the channel is a PipelineParameterChannel, not
     # a bool, and KFP overloads __eq__ to build a pipeline-time comparison.
-    # A bare channel would be truthy at compile time and the gate would always
-    # fire. Hence the E712 suppression. "Output" is KFP's default name for the
-    # function return value when the component also has Output[...] params.
-    with dsl.If(evaluate.outputs["Output"] == True, name="register-and-promote"):  # noqa: E712
+    # "Output" is KFP's default name for the function return value when the
+    # component also has Output[...] params.
+    with dsl.If(evaluate.outputs["Output"] == True, name="register-and-promote"):
         register = register_op(
             bundle=train.outputs["bundle"],
             serving=train.outputs["serving"],
@@ -115,7 +114,7 @@ def will_it_rain_pipeline(
         # (first run or challenger win) —
         # downstream, a Cloud Function bumps the backend Cloud Run service so
         # the next revision picks up the new @production model.
-        with dsl.If(promote.outputs["Output"] == True, name="publish-promotion"):  # noqa: E712
+        with dsl.If(promote.outputs["Output"] == True, name="publish-promotion"):
             publish_promotion_op(
                 registered_model_resource_name=register.output,
                 project=project,

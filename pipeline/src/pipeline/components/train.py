@@ -35,9 +35,9 @@ def training_summary(prepared: PreparedData, trained_model: TrainedModel) -> dic
     return {
         "schema_version": 1,
         "split_rows": {
-            "train": int(len(prepared.train)),
-            "val": int(len(prepared.val)),
-            "test": int(len(prepared.test)),
+            "train": len(prepared.train),
+            "val": len(prepared.val),
+            "test": len(prepared.test),
         },
         "best_iteration": int(best_iteration) if best_iteration is not None else None,
         "threshold": float(trained_model.threshold),

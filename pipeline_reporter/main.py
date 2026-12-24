@@ -41,7 +41,7 @@ def decode_event(event: CloudEvent) -> dict:
 
 def _get_job(client: aiplatform_v1.PipelineServiceClient, name: str) -> dict:
     job = client.get_pipeline_job(name=name, timeout=20)
-    result = MessageToDict(job._pb, preserving_proto_field_name=True)  # noqa: SLF001
+    result = MessageToDict(job._pb, preserving_proto_field_name=True)
     return {
         "name": result.get("name"),
         "state": result.get("state"),

@@ -2,16 +2,15 @@
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import joblib
 import lightgbm as lgb
 import pandas as pd
-from sklearn.isotonic import IsotonicRegression
-from unittest.mock import Mock
-
 import pytest
-from pydantic import ValidationError
 from google.api_core.exceptions import NotFound
+from pydantic import ValidationError
+from sklearn.isotonic import IsotonicRegression
 
 from will_it_rain_shared.champion import load_champion
 
