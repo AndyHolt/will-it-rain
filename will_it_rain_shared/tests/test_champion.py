@@ -1,5 +1,6 @@
 """A broken registered champion must never be interpreted as a first run."""
 
+import pickle
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -97,8 +98,10 @@ def test_download_and_invalid_bundle_fail(registry):
     blob.download_to_filename.side_effect = OSError("download failed")
     with pytest.raises(OSError, match="download failed"):
         load()
-    blob.download_to_filename.side_effect = lambda path: Path(path).write_bytes(b"invalid pickle")
-    with pytest.raises(Exception):
+    # BINGET refers to memo slot 0, which this pickle never populated.
+    invalid_pickle = pickle.BINGET + b"\x00" + pickle.STOP
+    blob.download_to_filename.side_effect = lambda path: Path(path).write_bytes(invalid_pickle)
+    with pytest.raises(pickle.UnpicklingError):
         load()
     blob.download_to_filename.side_effect = lambda path: joblib.dump({"schema_version": 99}, path)
     with pytest.raises(ValidationError):

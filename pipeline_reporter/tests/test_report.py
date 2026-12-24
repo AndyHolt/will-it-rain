@@ -247,6 +247,30 @@ def test_inconsistent_success_is_an_error(change):
 
 
 @pytest.mark.parametrize(
+    ("summary_name", "field", "value", "message"),
+    [
+        ("training_report", "threshold", True, "Invalid report metric"),
+        ("evaluation_summary", "challenger", [], "Missing or invalid Challenger metrics"),
+        ("training_report", "split_rows", [], "Missing or invalid training split or test window"),
+        (
+            "evaluation_summary",
+            "test_window",
+            [],
+            "Missing or invalid training split or test window",
+        ),
+        ("evaluation_summary", "baselines", [], "Missing or invalid baselines"),
+    ],
+)
+def test_rejects_malformed_success_summary_field(summary_name, field, value, message):
+    data = summaries(eligible=False)
+    summary = json.loads(data[summary_name])
+    summary[field] = value
+    data[summary_name] = json.dumps(summary).encode()
+    with pytest.raises(ValueError, match=message):
+        rendered(job(), data)
+
+
+@pytest.mark.parametrize(
     "model_name",
     [
         NUMBERED_MODEL.replace(PROJECT_NUMBER, "987654321"),
@@ -298,6 +322,26 @@ def test_html_autoescapes_untrusted_vertex_and_summary_fields():
     params, _ = rendered(job(), data)
     assert "<b>injected</b>" not in params["html"]
     assert "&lt;b&gt;injected&lt;/b&gt;" in params["html"]
+
+
+def test_log_entry_rejects_json_array():
+    with pytest.raises(ValueError, match="Invalid log entry"):
+        event_job_name(json.loads("[]"), PROJECT, PROJECT_NUMBER, REGION)
+
+
+@pytest.mark.parametrize(
+    ("replacement", "message"),
+    [
+        ({"resource": []}, "Invalid log resource"),
+        ({"resource": {"labels": []}}, "Invalid log labels or payload"),
+        ({"jsonPayload": []}, "Invalid log labels or payload"),
+    ],
+)
+def test_log_entry_rejects_malformed_fields(replacement, message):
+    bad = entry()
+    bad.update(replacement)
+    with pytest.raises(ValueError, match=message):
+        event_job_name(bad, PROJECT, PROJECT_NUMBER, REGION)
 
 
 def test_unrelated_or_malformed_delivery():

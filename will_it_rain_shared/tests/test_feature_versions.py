@@ -117,6 +117,12 @@ def test_rejects_unknown_schema_and_invalid_variables():
         )
 
 
+@pytest.mark.parametrize("schema_version", [True, "1", 1.0])
+def test_bundle_does_not_coerce_schema_version(schema_version):
+    with pytest.raises(ValidationError, match="Unsupported feature schema version"):
+        TrainedModel.model_validate({"schema_version": schema_version})
+
+
 def test_v1_bundle_without_discriminator_predicts_unchanged():
     forecast = _forecast()
     trimmed = forecast.drop(columns="ecmwf_ifs__showers")
