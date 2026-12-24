@@ -25,3 +25,9 @@ dev = [
 [tool.ruff]
 # allow lines to be up to 100 chars
 line-length = 100
+src = [
+    ".",
+    "golden_fixtures/src",
+    "pipeline/src",
+    "will_it_rain_shared/src",
+]
