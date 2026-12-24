@@ -66,7 +66,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         className="w-full rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
       >
         <p className="font-medium">Couldn't load the forecast.</p>
-        <p className="mt-1 opacity-80">{error.message}</p>
+        {error instanceof Error && <p className="mt-1 opacity-80">{error.message}</p>}
         <button
           type="button"
           onClick={reset}
