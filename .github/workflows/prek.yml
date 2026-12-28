@@ -28,22 +28,20 @@ jobs:
       - name: Set up node
         uses: actions/setup-node@v6
         with:
-            node-version: 26
+          node-version: 26
 
-      - name: Install pnpm
+      - name: Install pnpm and restore its store
         uses: pnpm/action-setup@v6
         with:
-            version: latest
+          package_json_file: frontend/package.json
+          cache: true
+          cache_dependency_path: frontend/pnpm-lock.yaml
 
       - name: Install frontend deps
         working-directory: frontend
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+      - uses: ./.github/actions/setup-backend-go
 
       - name: Run prek
         run: prek run --all-files --skip no-commit-to-branch --skip golangci-lint

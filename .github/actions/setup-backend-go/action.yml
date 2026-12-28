@@ -1,0 +1,23 @@
+name: Set up backend Go
+description: Install a compatible Go patch release and cache the backend's Go dependencies.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the backend's minimum Go version
+      id: go-version
+      shell: bash
+      run: |
+        version=$(awk '$1 == "go" { print $2; exit }' backend/go.mod)
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+          echo 'Expected a Go release version in backend/go.mod' >&2
+          exit 1
+        fi
+        # Allow newer patches in the same series so setup-go can use the
+        # runner's preinstalled toolchain without going below go.mod's minimum.
+        printf 'spec=~%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-go@v7
+      with:
+        go-version: ${{ steps.go-version.outputs.spec }}
+        cache-dependency-path: backend/go.sum
