@@ -10,6 +10,17 @@ Workflows under `.github/workflows/`:
 | `terraform-plan.yml` | PR touching `infra/main/**` or `config.env` | `terraform plan`, no apply |
 | `deploy.yml`         | push to main or manual run on main | path-filtered deploy on push; full deploy on manual run |
 
+## `prek.yml`
+
+The required `prek` job runs all CI hooks on every PR and push to `main`.
+Toolchain setup runs concurrently on one runner. Each dependency install waits
+for its package manager, and the hooks start only after all setup finishes.
+
+The frontend pnpm version is pinned in `frontend/package.json` for both CI and
+deployment. CI caches the pnpm store by `frontend/pnpm-lock.yaml` and still
+installs from that lockfile. Both Go workflows select a patch in the series
+specified by `backend/go.mod`, preferring a compatible runner-provided version.
+
 ## `deploy.yml`
 
 To deploy all components from the latest `main`, for example after cancelling
