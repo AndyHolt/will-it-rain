@@ -59,17 +59,17 @@ Attempting to fix by migrating project into my main GCP account, instead of
 being isolated in a separate account.
 
 Fixed by moving project into my main Gcloud account
-* TODO improve monitoring and alerting for pipeline runs
+* DONE improve monitoring and alerting for pipeline runs
 * TODO consider impact of using colima instead of docker desktop for dev container runtime
 * TODO Model version in frontend to display training date, not just a version number?
 * DONE check billing alerts correctly configured
-* TODO add descriptive names to pipeline components
+* DONE add descriptive names to pipeline components
 * TODO improve model
 - Hyperparameter tuning?
 - Use more/different features?
-* TODO add additional evaluation metrics and indicators
+* DONE add additional evaluation metrics and indicators
 * TODO ensure proper logging in pipeline components
-* TODO fix backoff strategy for pipeline data fetching
+* DONE fix backoff strategy for pipeline data fetching
 currently backoff strategy is too short. Give longer waits to ensure rate
 limiting isn't encountered. Since pipeline runs offline, waiting a few tens of
 seconds, or even minutes, is perfectly reasonable.
@@ -90,7 +90,7 @@ backend-go images will keep inside free tier.
 * DONE cleanup policy for GCS
 Models stored in GCS, I don't think are currently ever cleaned up. While not an
 issue currently, this could eventually lead to unnecessary charges.
-* TODO training metrics display
+* DONE training metrics display
 Use ~aiplatform.log_classification_matrix~ for confusion matrix and ROC curve
 * TODO model refresher's info logs never reach Cloud Logging
 ~model_refresher/main.py~ builds a bare ~logging.getLogger(__name__)~ with no
@@ -111,7 +111,7 @@ Fix with ~logging.basicConfig(level=logging.INFO)~ at import, or
 
 Distinct from "ensure proper logging in pipeline components" above: that is
 pipeline code, this is the Cloud Function.
-* TODO less conservative approach to handing lags to improve forecast
+* DONE less conservative approach to handing lags to improve forecast
 The forecast for future hours pose a challenging inconsistency between training
 time and inference time, resulting in unavoidable training-serving skew.
 
@@ -149,7 +149,7 @@ more closely to the current season.
 Pressing this approach even further is to use all available data for
 training/validation, with no test period, and always using the latest model
 retraining for inference for the next week.
-* TODO dependabot
+* DONE dependabot
 * TODO model experiment: consider changing number of past lags
 Currently four hours of forecast data are used for training & inference,
 matching the prediction window, but covering 3 hours ago to the present.
@@ -165,3 +165,9 @@ first set it up?
 Should this be modified so that there's a fixed-length sliding window of data
 brought in? Or maintained as a fixed starting date (current value may or may not
 be the correct one), with amoung of data available for training growing over time?
+* TODO consider using Vertex Experiments to track weekly runs?
+Allows using ~aiplatform.log_classification_metrics~ for display of confusion
+matrix and ROC curve.
+* DONE send eval report after each training run
+- Email? Slack?
+- If email, what's best email service to use?
