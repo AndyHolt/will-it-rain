@@ -13,35 +13,52 @@ jobs:
 
       - name: Install prek
         uses: taiki-e/install-action@v2
+        background: true
         with:
           tool: prek
 
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.14"
-
-      - name: Install workspace and dev deps
-        run: uv sync --all-packages
+      - uses: ./.github/actions/setup-backend-go
+        background: true
 
       - uses: hashicorp/setup-terraform@v3
+        background: true
 
-      - name: Set up node
+      - name: Set up Node.js
+        id: node
         uses: actions/setup-node@v6
+        background: true
         with:
           node-version: 26
 
+      - name: Set up uv
+        id: uv
+        uses: astral-sh/setup-uv@v6
+        background: true
+        with:
+          python-version: "3.14"
+
+      # Each dependency install waits for its own tools, not for other stacks.
+      - wait: node
       - name: Install pnpm and restore its store
+        id: pnpm
         uses: pnpm/action-setup@v6
+        background: true
         with:
           package_json_file: frontend/package.json
           cache: true
           cache_dependency_path: frontend/pnpm-lock.yaml
 
+      - wait: uv
+      - name: Install workspace and dev deps
+        run: uv sync --all-packages
+        background: true
+
+      - wait: pnpm
       - name: Install frontend deps
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
-      - uses: ./.github/actions/setup-backend-go
+      - wait-all:
 
       - name: Run prek
         run: prek run --all-files --skip no-commit-to-branch --skip golangci-lint
