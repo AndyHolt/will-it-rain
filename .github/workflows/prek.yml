@@ -11,12 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install prek
+      - name: Install prek and restore hook environments
         id: prek-tool
-        uses: taiki-e/install-action@v2
+        uses: j178/prek-action@v3.1.3
         background: true
         with:
-          tool: prek
+          prek-version: '0.6.2'
+          install-only: true
+          cache: true
 
       - name: Set up Go
         id: go

@@ -13,9 +13,10 @@ Workflows under `.github/workflows/`:
 ## `prek.yml`
 
 The required `prek` job runs all CI hooks on every PR and push to `main`.
-Toolchain setup runs concurrently on one runner. CI prepares the Gitleaks hook
-as soon as prek and Go are ready so its build can overlap dependency setup.
-The hooks start only after all setup finishes.
+Toolchain setup runs concurrently on one runner. `j178/prek-action` installs prek
+and restores its hook environment cache. As soon as prek and Go are ready, CI
+prepares the Gitleaks hook, reusing the cached binary or building it alongside
+dependency setup. The hooks start only after all setup finishes.
 
 The frontend pnpm version is pinned in `frontend/package.json` for both CI and
 deployment. In this job, pnpm bootstraps with the runner's npm while the selected
