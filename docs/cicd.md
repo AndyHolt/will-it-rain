@@ -13,12 +13,14 @@ Workflows under `.github/workflows/`:
 ## `prek.yml`
 
 The required `prek` job runs all CI hooks on every PR and push to `main`.
-Toolchain setup runs concurrently on one runner. Each dependency install waits
-for its package manager, and the hooks start only after all setup finishes.
+Toolchain setup runs concurrently on one runner. CI prepares the Gitleaks hook
+as soon as prek and Go are ready so its build can overlap dependency setup.
+The hooks start only after all setup finishes.
 
 The frontend pnpm version is pinned in `frontend/package.json` for both CI and
-deployment. CI caches the pnpm store by `frontend/pnpm-lock.yaml` and still
-installs from that lockfile.
+deployment. In this job, pnpm bootstraps with the runner's npm while the selected
+Node.js version is being set up. Frontend dependency installation waits for both,
+uses the cached pnpm store when available, and installs from `frontend/pnpm-lock.yaml`.
 
 ## Go toolchain
 
