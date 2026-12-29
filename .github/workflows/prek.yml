@@ -17,8 +17,12 @@ jobs:
         with:
           tool: prek
 
-      - uses: ./.github/actions/setup-backend-go
+      - name: Set up Go
+        uses: actions/setup-go@v7
         background: true
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
       - uses: hashicorp/setup-terraform@v3
         background: true

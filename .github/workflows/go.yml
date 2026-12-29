@@ -6,13 +6,11 @@ on:
     paths:
       - 'backend/**'
       - 'Makefile'
-      - '.github/actions/setup-backend-go/action.yml'
       - '.github/workflows/go.yml'
   pull_request:
     paths:
       - 'backend/**'
       - 'Makefile'
-      - '.github/actions/setup-backend-go/action.yml'
       - '.github/workflows/go.yml'
 
 jobs:
@@ -21,7 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/setup-backend-go
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
       # Via make rather than `go test` directly, so the flags CI runs stay the
       # ones `make go-test` runs locally.

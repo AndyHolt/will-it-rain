@@ -18,8 +18,8 @@ for its package manager, and the hooks start only after all setup finishes.
 
 The frontend pnpm version is pinned in `frontend/package.json` for both CI and
 deployment. CI caches the pnpm store by `frontend/pnpm-lock.yaml` and still
-installs from that lockfile. Both Go workflows select a patch in the series
-specified by `backend/go.mod`, preferring a compatible runner-provided version.
+installs from that lockfile. CI reads the Go toolchain version directly from
+`backend/go.mod` and caches modules and build outputs by `backend/go.sum`.
 
 ## `deploy.yml`
 
