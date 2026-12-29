@@ -289,7 +289,7 @@ jobs:
           node-version: 26
       - uses: pnpm/action-setup@v6
         with:
-          version: latest
+          package_json_file: frontend/package.json
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}

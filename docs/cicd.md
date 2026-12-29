@@ -6,9 +6,31 @@ Workflows under `.github/workflows/`:
 |----------------------|-----------------------------|--------------|
 | `prek.yml`           | PR + push to main           | prek hook set (ruff, ty, biome, gitleaks, …) |
 | `pytest.yml`         | PR + push to main           | `uv run pytest` across the workspace |
-| `go.yml`             | PR + push touching `backend/**` or `Makefile` | `make go-test` |
+| `go.yml`             | PR + push to main touching `backend/**`, `Makefile`, or `go.yml` | `make go-test` |
 | `terraform-plan.yml` | PR touching `infra/main/**` or `config.env` | `terraform plan`, no apply |
 | `deploy.yml`         | push to main or manual run on main | path-filtered deploy on push; full deploy on manual run |
+
+## `prek.yml`
+
+The required `prek` job runs all CI hooks on every PR and push to `main`.
+Toolchain setup runs concurrently on one runner. `j178/prek-action` installs prek
+and restores its hook environment cache. As soon as prek and Go are ready, CI
+prepares the Gitleaks hook, reusing the cached binary or building it alongside
+dependency setup. The hooks start only after all setup finishes.
+
+The frontend pnpm version is pinned in `frontend/package.json` for both CI and
+deployment. In this job, pnpm bootstraps with the runner's npm while the selected
+Node.js version is being set up. Frontend dependency installation waits for both,
+uses the cached pnpm store when available, and installs from `frontend/pnpm-lock.yaml`.
+
+## Go toolchain
+
+[`prek.yml`](../.github/workflows/prek.yml) and [`go.yml`](../.github/workflows/go.yml)
+use a Go version range such as `~1.26.0` to reuse the runner's preinstalled Go
+when it is in the same minor series and meets the minimum patch version. When
+changing the `go` directive in [`backend/go.mod`](../backend/go.mod), update
+`go-version` in both workflows in the same PR. The workflows cache Go modules
+and build outputs by `backend/go.sum`.
 
 ## `deploy.yml`
 

@@ -11,39 +11,66 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install prek
-        uses: taiki-e/install-action@v2
+      - name: Install prek and restore hook environments
+        id: prek-tool
+        uses: j178/prek-action@v3.1.3
+        background: true
         with:
-          tool: prek
+          prek-version: '0.6.2'
+          install-only: true
+          cache: true
 
-      - uses: astral-sh/setup-uv@v6
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@v7
+        background: true
+        with:
+          go-version: '~1.26.0'
+          cache-dependency-path: backend/go.sum
+
+      - uses: hashicorp/setup-terraform@v3
+        background: true
+
+      - name: Set up Node.js
+        id: node
+        uses: actions/setup-node@v6
+        background: true
+        with:
+          node-version: 26
+
+      - name: Set up uv
+        id: uv
+        uses: astral-sh/setup-uv@v6
+        background: true
         with:
           python-version: "3.14"
 
+      # pnpm can bootstrap with npm from the runner image while Node 26 is set up.
+      - name: Install pnpm and restore its store
+        id: pnpm
+        uses: pnpm/action-setup@v6
+        background: true
+        with:
+          package_json_file: frontend/package.json
+          cache: true
+          cache_dependency_path: frontend/pnpm-lock.yaml
+
+      - wait: [prek-tool, go]
+      - name: Prepare the Gitleaks hook
+        run: prek prepare-hooks gitleaks
+        background: true
+
+      - wait: uv
       - name: Install workspace and dev deps
         run: uv sync --all-packages
+        background: true
 
-      - uses: hashicorp/setup-terraform@v3
-
-      - name: Set up node
-        uses: actions/setup-node@v6
-        with:
-            node-version: 26
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-            version: latest
-
+      - wait: [node, pnpm]
       - name: Install frontend deps
         working-directory: frontend
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+      - wait-all:
 
       - name: Run prek
         run: prek run --all-files --skip no-commit-to-branch --skip golangci-lint
