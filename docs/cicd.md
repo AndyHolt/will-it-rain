@@ -6,7 +6,7 @@ Workflows under `.github/workflows/`:
 |----------------------|-----------------------------|--------------|
 | `prek.yml`           | PR + push to main           | prek hook set (ruff, ty, biome, gitleaks, …) |
 | `pytest.yml`         | PR + push to main           | `uv run pytest` across the workspace |
-| `go.yml`             | PR + push touching `backend/**` or `Makefile` | `make go-test` |
+| `go.yml`             | PR + push to main touching `backend/**`, `Makefile`, or `go.yml` | `make go-test` |
 | `terraform-plan.yml` | PR touching `infra/main/**` or `config.env` | `terraform plan`, no apply |
 | `deploy.yml`         | push to main or manual run on main | path-filtered deploy on push; full deploy on manual run |
 
@@ -18,8 +18,16 @@ for its package manager, and the hooks start only after all setup finishes.
 
 The frontend pnpm version is pinned in `frontend/package.json` for both CI and
 deployment. CI caches the pnpm store by `frontend/pnpm-lock.yaml` and still
-installs from that lockfile. CI reads the Go toolchain version directly from
-`backend/go.mod` and caches modules and build outputs by `backend/go.sum`.
+installs from that lockfile.
+
+## Go toolchain
+
+[`prek.yml`](../.github/workflows/prek.yml) and [`go.yml`](../.github/workflows/go.yml)
+use a Go version range such as `~1.26.0` to reuse the runner's preinstalled Go
+when it is in the same minor series and meets the minimum patch version. When
+changing the `go` directive in [`backend/go.mod`](../backend/go.mod), update
+`go-version` in both workflows in the same PR. The workflows cache Go modules
+and build outputs by `backend/go.sum`.
 
 ## `deploy.yml`
 

@@ -22,7 +22,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: backend/go.mod
+          go-version: '~1.26.0'
           cache-dependency-path: backend/go.sum
 
       # Via make rather than `go test` directly, so the flags CI runs stay the
