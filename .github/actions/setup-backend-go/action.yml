@@ -1,4 +1,4 @@
-name: Set up backend Go
+name: Set up Go
 description: Install a compatible Go patch release and cache the backend's Go dependencies.
 
 runs:
