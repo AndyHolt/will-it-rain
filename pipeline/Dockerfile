@@ -2,7 +2,7 @@
 # Build context is the repo root, not pipeline/:
 #   docker build -f pipeline/Dockerfile -t pipeline:latest .
 
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 # LightGBM needs libgomp1 (OpenMP runtime); not in slim by default.
 RUN apt-get update \
