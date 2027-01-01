@@ -41,7 +41,7 @@ jobs:
         with:
           workload_identity_provider: projects/238441820154/locations/global/workloadIdentityPools/github-actions/providers/github
           service_account: terraform@will-it-rain-496308.iam.gserviceaccount.com
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
       - name: Terraform init
         run: terraform -chdir=infra/main init -input=false
       - name: Terraform plan
