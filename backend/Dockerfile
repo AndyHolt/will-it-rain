@@ -8,7 +8,7 @@
 # rather than the whole stage running under QEMU. Building `--platform
 # linux/amd64` from an arm64 Mac is the normal case here, and emulating a Go
 # build is minutes where cross-compiling is seconds.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 
 WORKDIR /src
 
